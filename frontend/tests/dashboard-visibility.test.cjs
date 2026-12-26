@@ -111,6 +111,7 @@ async function dashboardHarness(backend, options = {}) {
     '@/hooks/useNewProjectFlow': newProjectFlow, '@/components/NewProjectModal': defaults('NewProjectModal'),
     '@/utils/currency': { peso: (value) => `PHP ${value}` }, '@/utils/budget': { compareBudget: () => ({ hasBudget: true, difference: 50000 }), formatBudget: (value) => `PHP ${value}` },
     '@/theme/colors': { colors: {} }, '@/components/Mascot': defaults('Mascot'), '@/components/MessageButton': defaults('MessageButton'),
+    '@/components/HousePreviewCard': defaults('HousePreviewCard'),
     '@/components/ProjectChecklistCard': defaults('ProjectChecklistCard'), '@/components/ProjectCompletionCard': defaults('ProjectCompletionCard'),
     '@/components/ProjectRatingPrompt': defaults('ProjectRatingPrompt'), '@/screens/timeline/ProjectCalendar': defaults('ProjectCalendar'), '@/components/UpcomingActivities': defaults('Upcoming'), '@/components/ProjectOverviewSummary':defaults('Summary'),
     '@/components/WageSheet': defaults('WageSheet'), '@/components/AddBudgetSheet': defaults('AddBudgetSheet'), '@/utils/wage': {wageLine:value=>value?'Recorded wage':'No wage set'},
@@ -121,6 +122,31 @@ async function dashboardHarness(backend, options = {}) {
 }
 const removeModal = (tree) => nodes(tree, 'RemoveFromDashboardModal')[0];
 const removeButton = (tree, title) => nodes(tree, 'Pressable').find((node) => node.props.accessibilityLabel === `Remove ${title} from dashboard`);
+
+test('Project Overview previews the selected approved plan and preserves it across progress refreshes', async () => {
+  const approvedPlan = { areaSqm: 90, floors: 1, bedrooms: 2, bathrooms: 1 };
+  const secondPlan = { areaSqm: 170, floors: 2, bedrooms: 4, bathrooms: 3 };
+  const first = { ...project(7, 'active', 'Bay house'), approvedPlan };
+  const second = { ...project(8, 'active', 'Hill house'), approvedPlan: secondPlan };
+  const draft = project(9, 'not_started', 'New Project');
+  const backend = server([first, second, draft], 7);
+  const app = await dashboardHarness(backend);
+  const preview = (tree) => nodes(tree, 'HousePreviewCard')[0];
+  assert.equal(preview(app.initial).props.plan, approvedPlan);
+  assert.equal(preview(app.initial).props.compact, true);
+
+  backend.records[0] = { ...first, approvedPlan: { ...approvedPlan } };
+  app.poll();
+  assert.equal(preview(await app.render()).props.plan, approvedPlan);
+  const choose = async (id) => {
+    const title = backend.records.find((item) => item.id === id).title;
+    const tree = await app.render();
+    nodes(tree, 'Pressable').find(node => text(node).startsWith(title)).props.onPress();
+    return app.render();
+  };
+  assert.equal(preview(await choose(8)).props.plan, secondPlan);
+  assert.equal(preview(await choose(9)), undefined);
+});
 
 test('only completed chips have X; the actual-name confirmation explains History and Cancel changes nothing', async () => {
   const backend = server([project(7, 'completed', 'Named residence'), project(8, 'active', 'Ongoing residence'), project(9, 'not_started', 'New Project')]);

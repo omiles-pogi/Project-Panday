@@ -59,4 +59,27 @@ class PlannerAreaTest extends TestCase
         $this->assertSame(190, (int) $plan['areaSqm']);
         $this->assertSame(1, $plan['garageCars']);
     }
+
+    public function test_layout_preferences_survive_ai_plan_normalization(): void
+    {
+        $brief = [
+            'lotWidthM' => 12,
+            'lotDepthM' => 16,
+            'extraSpaces' => ['study', 'porch'],
+            'floorFinish' => 'tile',
+            'openPlan' => false,
+        ];
+        config(['services.groq.key' => 'test-key']);
+        Http::fake(['api.groq.com/*' => Http::response($this->toolCallStream($this->aiPlan(110, 1) + ['layoutBrief' => $brief]), 200)]);
+
+        $plan = app(ConstructionPlanService::class)->generate(
+            [['role' => 'user', 'content' => '110 sqm house on a 12 by 16 m lot, add a study and porch, use tile with separated living rooms.']],
+            true,
+            fn () => null
+        );
+
+        Http::assertSent(fn (Request $request) => str_contains(json_encode($request->data()['tools']), 'layoutBrief'));
+        $this->assertSame($brief, $plan['layoutBrief']);
+        $this->assertSame('Portland Cement 40kg', $plan['materials'][0]['material']);
+    }
 }

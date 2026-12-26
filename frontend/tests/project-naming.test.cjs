@@ -207,6 +207,7 @@ async function chatHarness(request, options = {}) {
     '@/utils/currency': { pesoCompact: value => String(value), peso: value => String(value) }, '@/utils/budget': {}, '@/utils/timeline': { timelineLabel: () => 'Saved duration' }, '@/utils/garage': {}, '@/utils/chatTime': {},
     '@/services/api/projects': { createProject: send, startProjectFromPlan: send },
     '@/components/Mascot': moduleDefault('Mascot'), '@/components/ProjectNamePrompt': moduleDefault('Naming'),
+    '@/components/HousePreviewCard': moduleDefault('HousePreviewCard'),
     'react-native-reanimated': { ...moduleDefault({ View: 'Animated' }), useAnimatedStyle: (fn) => fn() },
     'react-native-keyboard-controller': { useKeyboardState: () => false, useReanimatedKeyboardAnimation: () => ({ height: { value: 0 } }) },
     '@/components/PlanEditorSheet': {}, '@/components/ExportPdfButton': {}, '@/utils/pdf': {}, 'expo-clipboard': {},
@@ -241,6 +242,11 @@ test('chat asks only after backend finalization and repeated taps share one keye
   assert.deepEqual(chat.linked, [7]);
   assert.equal(nodes(tree, 'Naming')[0].props.naming.pending, true);
   assert.equal(chat.context.approvalStage, 'summary');
+  const bubble = nodes(tree, 'AIBubble').find(node => node.props.msg.card === 'summary');
+  const summary = nodes(bubble.type(bubble.props), 'SummaryCard')[0];
+  const overview = nodes(summary.type(summary.props), 'Pressable').find(node => node.props.accessibilityLabel === 'View Project Overview');
+  overview.props.onPress();
+  assert.deepEqual(chat.routes, ['/homeowner/project-overview?projectId=7']);
 });
 
 test('reopening restores every reached card while only the latest current proposal is editable', async () => {

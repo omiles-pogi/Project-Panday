@@ -564,6 +564,7 @@ test('planner refresh requests only the selected ID, ignores stale responses, an
       requests.push(id); return new Promise((resolve) => pending.set(id, resolve));
     } },
     '@/components/Mascot': { __esModule: true, default: 'Mascot' }, '@/components/ProjectNamePrompt': { __esModule: true, default: 'Naming' },
+    '@/components/HousePreviewCard': { __esModule: true, default: 'HousePreviewCard' },
     'react-native-reanimated': { __esModule: true, default: { View: 'Animated' }, useAnimatedStyle: (fn) => fn() },
     'react-native-keyboard-controller': { useKeyboardState: () => false, useReanimatedKeyboardAnimation: () => ({ height: { value: 0 } }) },
     '@/components/PlanEditorSheet': {}, '@/components/ExportPdfButton': {}, '@/utils/pdf': {}, 'expo-clipboard': {},
@@ -611,6 +612,7 @@ test('chat keeps its existing single keyboard lift and only system-safe padding 
     'react-native-keyboard-controller': { useKeyboardState: () => visible, useReanimatedKeyboardAnimation: () => ({ height: { value: visible ? -300 : 0 } }) },
     '@/components/PlanEditorSheet': {}, '@/components/ExportPdfButton': {}, '@/utils/pdf': {},
     '@/components/ProjectNamePrompt': { __esModule: true, default: 'ProjectNamePrompt' },
+    '@/components/HousePreviewCard': { __esModule: true, default: 'HousePreviewCard' },
     'expo-clipboard': {},
   });
   for (const open of [false, true, false, true, false]) {

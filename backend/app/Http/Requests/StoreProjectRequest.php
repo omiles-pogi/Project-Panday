@@ -63,6 +63,20 @@ class StoreProjectRequest extends FormRequest
             'materials.*.supplierName' => ['nullable', 'string', 'max:255'],
             // The phase it's first needed in — null/'' for plans made before materials were scheduled by phase.
             'materials.*.phase' => ['nullable', 'string', 'max:255'],
+        ] + self::layoutBriefRules();
+    }
+
+    /** @return array<string, mixed> */
+    public static function layoutBriefRules(): array
+    {
+        return [
+            'layoutBrief' => ['sometimes', 'array:lotWidthM,lotDepthM,extraSpaces,floorFinish,openPlan', 'required_array_keys:lotWidthM,lotDepthM,extraSpaces,floorFinish,openPlan'],
+            'layoutBrief.lotWidthM' => ['required_with:layoutBrief', 'numeric', 'min:0'],
+            'layoutBrief.lotDepthM' => ['required_with:layoutBrief', 'numeric', 'min:0'],
+            'layoutBrief.extraSpaces' => ['present_with:layoutBrief', 'array', 'list', 'max:5'],
+            'layoutBrief.extraSpaces.*' => ['string', 'distinct', Rule::in(['study', 'laundry', 'storage', 'porch', 'utility'])],
+            'layoutBrief.floorFinish' => ['required_with:layoutBrief', Rule::in(['wood', 'tile', 'concrete', 'unspecified'])],
+            'layoutBrief.openPlan' => ['required_with:layoutBrief', 'boolean'],
         ];
     }
 }

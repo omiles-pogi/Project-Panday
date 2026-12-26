@@ -48,6 +48,14 @@ export function isChatReply(result: PlanResult): result is ChatReply {
   return (result as ChatReply).chatReply === true;
 }
 
+export interface HouseLayoutBrief {
+  lotWidthM: number;
+  lotDepthM: number;
+  extraSpaces: ("study" | "laundry" | "storage" | "porch" | "utility")[];
+  floorFinish: "wood" | "tile" | "concrete" | "unspecified";
+  openPlan: boolean;
+}
+
 export interface ConstructionPlan {
   projectTitle: string;
   location: string;
@@ -66,10 +74,15 @@ export interface ConstructionPlan {
   materials: MaterialLine[];
   exteriorConcept: string;
   interiorConcept: string;
+  layoutBrief?: HouseLayoutBrief;
   totalEstimate: number;
   /** Which supplier the homeowner chose for each supplier-sourced category. */
   supplierSelections?: SupplierSelections;
 }
+
+/** Geometry inputs available even when an older approved plan has no estimate breakdown. */
+export type HouseModelPlan = Pick<ConstructionPlan, "areaSqm" | "floors" | "bedrooms" | "bathrooms">
+  & Partial<Pick<ConstructionPlan, "garageCars" | "designStyle" | "exteriorConcept" | "interiorConcept" | "materials" | "budget" | "layoutBrief">>;
 
 /** The three plan categories whose materials come from suppliers — the homeowner picks one supplier for each. */
 export const SUPPLIER_CATEGORIES = ["Construction Materials", "Electrical and Plumbing", "Finishing Works"] as const;

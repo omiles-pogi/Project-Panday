@@ -79,6 +79,22 @@ class ProjectTest extends TestCase
         $this->postJson('/api/projects', $this->planPayload())->assertStatus(401);
     }
 
+    public function test_an_approved_plan_stores_the_layout_brief_for_the_homeowner(): void
+    {
+        Sanctum::actingAs($this->homeowner());
+        $brief = ['lotWidthM' => 10, 'lotDepthM' => 15, 'extraSpaces' => [], 'floorFinish' => 'wood', 'openPlan' => false];
+        $id = $this->postJson('/api/projects', $this->planPayload() + ['layoutBrief' => $brief])
+            ->assertCreated()->json('id');
+
+        $this->assertSame($brief, Project::findOrFail($id)->approved_plan['layoutBrief']);
+        $this->getJson("/api/dashboard?project_id={$id}")->assertOk()
+            ->assertJsonPath('project.approvedPlan.layoutBrief', $brief);
+
+        $brief['extraSpaces'] = ['unsupported'];
+        $this->postJson('/api/projects', $this->planPayload() + ['layoutBrief' => $brief])
+            ->assertUnprocessable()->assertJsonValidationErrors('layoutBrief.extraSpaces.0');
+    }
+
     public function test_ai_suggested_phase_tasks_are_preset_as_an_unchecked_checklist(): void
     {
         $user = $this->homeowner();

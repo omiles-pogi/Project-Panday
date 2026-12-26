@@ -16,6 +16,7 @@ import MessageButton from "@/components/MessageButton";
 import ProjectCompletionCard from "@/components/ProjectCompletionCard";
 import ProjectRatingPrompt from "@/components/ProjectRatingPrompt";
 import ProjectOverviewSummary from "@/components/ProjectOverviewSummary";
+import HousePreviewCard from "@/components/HousePreviewCard";
 import WageSheet from "@/components/WageSheet";
 import AddBudgetSheet from "@/components/AddBudgetSheet";
 import { wageLine } from "@/utils/wage";
@@ -135,7 +136,16 @@ export default function ProjectOverview() {
         Promise.all([fetchProjectOverview(requestedId ?? undefined), fetchDashboardProjects()])
         .then(([dashboard, list]) => {
           if (cancelled || dashboardRevision.current !== revision || selectedProjectIdRef.current !== requestedId) return;
-          setData(dashboard);
+          setData((current) => {
+            const project = dashboard.project;
+            const previous = current?.project;
+            // Keep the rendered model stable across progress polls of the same approved plan.
+            if (project?.approvedPlan && previous?.id === project.id
+              && JSON.stringify(previous.approvedPlan) === JSON.stringify(project.approvedPlan)) {
+              return { ...dashboard, project: { ...project, approvedPlan: previous.approvedPlan } };
+            }
+            return dashboard;
+          });
           setError(null);
           setProjects(list);
           const id = dashboard.project?.id ?? null;
@@ -394,6 +404,9 @@ export default function ProjectOverview() {
       {picker}
       <ProjectOverviewSummary key={`overview-summary-${project.id}`} project={project}
         onOpen={() => { selectPlanProject(project.id, project.approvedPlan); router.push("/homeowner/progress" as never); }} />
+      {project.id === selectedProjectId && project.approvedPlan && (
+        <HousePreviewCard key={`overview-house-${project.id}`} plan={project.approvedPlan} compact />
+      )}
       {!!project.estimateAdjustment?.additionsTotal && <Text className="text-xs text-muted-foreground">The estimate includes {peso(project.estimateAdjustment.additionsTotal)} in additional project costs.</Text>}
         {!!project.estimateAdjustment?.pendingMaterialsTotal && (
           <Pressable onPress={() => router.push("/homeowner/approvals" as never)} className="mb-4">

@@ -31,6 +31,7 @@ import { planPdfHtml, sharePdf } from "@/utils/pdf";
 import { timeAgo } from "@/utils/chatTime";
 import * as Clipboard from "expo-clipboard";
 import ProjectNamePrompt from "@/components/ProjectNamePrompt";
+import HousePreviewCard from "@/components/HousePreviewCard";
 import { EMPTY_REVIEW, materialApprovalKey, restorePlanningMessages, samePlanningData, type PlanningReview } from "@/utils/planningState";
 
 type IconName = keyof typeof Ionicons.glyphMap;
@@ -386,7 +387,7 @@ function MaterialsCard({
 }
 
 /* SUMMARY CARD */
-function SummaryCard({ plan }: { plan: ConstructionPlan }) {
+function SummaryCard({ plan, overviewProjectId }: { plan: ConstructionPlan; overviewProjectId?: number }) {
   const { chrome } = useTheme();
   return (
     <View className="rounded-2xl overflow-hidden" style={{ backgroundColor: chrome.secondary, borderWidth: 1, borderColor: "#10b98140" }}>
@@ -429,6 +430,16 @@ function SummaryCard({ plan }: { plan: ConstructionPlan }) {
         >
           <Text className="text-sm font-bold text-primary-foreground">Find Your Team →</Text>
         </Pressable>
+        {overviewProjectId !== undefined && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="View Project Overview"
+            onPress={() => router.push(`/homeowner/project-overview?projectId=${overviewProjectId}` as never)}
+            className="mt-2 py-2.5 rounded-xl items-center border border-border"
+          >
+            <Text className="text-sm font-bold text-foreground">View Project Overview</Text>
+          </Pressable>
+        )}
       </View>
     </View>
   );
@@ -529,7 +540,7 @@ function AIBubble({
   onAdvance,
   onEdit,
   onChooseSupplier,
-  busy,
+  busy, overviewProjectId,
   readOnly = false, review = EMPTY_REVIEW, onReview = () => {},
 }: {
   msg: ChatMessage;
@@ -539,6 +550,7 @@ function AIBubble({
   onEdit: (tab: PlanEditorTab) => void;
   onChooseSupplier: (category: SupplierCategory, supplier: SupplierOption | null) => void;
   busy: boolean;
+  overviewProjectId?: number;
   readOnly?: boolean; review?: PlanningReview; onReview?: (changes: Partial<PlanningReview>) => void;
 }) {
   const { chrome } = useTheme();
@@ -584,7 +596,7 @@ function AIBubble({
             review={review} onReview={readOnly ? () => {} : onReview}
           />
         )}
-        {!msg.typing && plan && msg.card === "summary" && <SummaryCard plan={plan} />}
+        {!msg.typing && plan && msg.card === "summary" && <SummaryCard plan={plan} overviewProjectId={readOnly ? undefined : overviewProjectId} />}
         </View>
         {!msg.typing && msg.quickReplies && (
           <View className="flex-row flex-wrap gap-2">
@@ -898,6 +910,8 @@ export default function ProjectChat() {
   };
 
   const showSuggestions = messages.length === 0;
+  const projectId = Number(activeProjectKey);
+  const overviewProjectId = stage === "summary" && Number.isSafeInteger(projectId) && projectId > 0 ? projectId : undefined;
   const activeCardIndex = messages.reduce((last, message, index) => message.card === stage && samePlanningData(message.planSnapshot ?? plan, plan) ? index : last, -1);
 
   return (
@@ -964,6 +978,7 @@ export default function ProjectChat() {
               onEdit={setEditorTab}
               onChooseSupplier={handleChooseSupplier}
               busy={busy || !!planLoading}
+              overviewProjectId={overviewProjectId}
               readOnly={!!msg.card && index !== activeCardIndex}
               review={index === activeCardIndex ? review : msg.reviewSnapshot ?? (msg.card === "materials" && approvalStage === "summary" && samePlanningData(msg.planSnapshot ?? plan, plan) ? {
                 ...review, materialsApproved: Object.fromEntries((plan?.materials ?? []).map((material, at, all) => [materialApprovalKey(material, at, all), true])),
@@ -973,6 +988,9 @@ export default function ProjectChat() {
           ) : (
             <UserBubble key={msg.id} msg={msg} />
           )
+        )}
+        {ready && plan && plan.floors > 0 && plan.areaSqm > 0 && (
+          <HousePreviewCard key={`house-preview:${activeProjectKey}`} plan={plan} />
         )}
         {projectNaming && <ProjectNamePrompt key={projectNaming.projectId} naming={projectNaming} onSaved={syncProjectNaming} />}
       </ScrollView>

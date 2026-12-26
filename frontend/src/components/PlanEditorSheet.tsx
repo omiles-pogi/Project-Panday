@@ -28,6 +28,8 @@ interface Draft {
   projectTitle: string;
   location: string;
   areaSqm: string;
+  lotWidthM: string;
+  lotDepthM: string;
   floors: string;
   bedrooms: string;
   bathrooms: string;
@@ -76,6 +78,8 @@ function toDraft(plan: ConstructionPlan): Draft {
     projectTitle: plan.projectTitle,
     location: plan.location,
     areaSqm: str(plan.areaSqm),
+    lotWidthM: plan.layoutBrief?.lotWidthM ? str(plan.layoutBrief.lotWidthM) : "",
+    lotDepthM: plan.layoutBrief?.lotDepthM ? str(plan.layoutBrief.lotDepthM) : "",
     floors: str(plan.floors),
     bedrooms: str(plan.bedrooms),
     bathrooms: str(plan.bathrooms),
@@ -118,6 +122,7 @@ function toDraft(plan: ConstructionPlan): Draft {
 function validate(d: Draft): string | null {
   if (!d.projectTitle.trim()) return "Give the project a title.";
   if (num(d.areaSqm) < 0) return "Floor area can't be negative.";
+  if (num(d.lotWidthM) < 0 || num(d.lotDepthM) < 0) return "Lot dimensions can't be negative.";
   if (Math.round(num(d.floors)) < 0) return "Floors can't be negative.";
   if (Math.round(num(d.timelineValue)) < 1) return `Timeline must be at least 1 ${d.timelineUnit.slice(0, -1)}.`;
   if (d.phases.some((p) => !p.name.trim())) return "Every phase needs a name — or remove the empty one.";
@@ -130,6 +135,8 @@ function validate(d: Draft): string | null {
 function toPlan(d: Draft, base: ConstructionPlan): ConstructionPlan {
   const renamedPhases = new Map(d.phases.filter((p) => p.origName).map((p) => [p.origName as string, p.name.trim()]));
   const budgetBreakdown = d.breakdown.map((b) => ({ category: b.category, amount: Math.max(0, Math.round(num(b.amount))) }));
+  const lotWidthM = num(d.lotWidthM);
+  const lotDepthM = num(d.lotDepthM);
   return {
     ...base,
     projectTitle: d.projectTitle.trim(),
@@ -139,6 +146,15 @@ function toPlan(d: Draft, base: ConstructionPlan): ConstructionPlan {
     bedrooms: Math.max(0, Math.round(num(d.bedrooms))),
     bathrooms: Math.max(0, Math.round(num(d.bathrooms))),
     garageCars: Math.min(10, Math.max(0, Math.round(num(d.garageCars)))),
+    ...(base.layoutBrief || lotWidthM > 0 || lotDepthM > 0 ? {
+      layoutBrief: {
+        extraSpaces: base.layoutBrief?.extraSpaces ?? [],
+        floorFinish: base.layoutBrief?.floorFinish ?? "unspecified",
+        openPlan: base.layoutBrief?.openPlan ?? /\bopen[- ]plan\b/i.test(d.interiorConcept),
+        lotWidthM,
+        lotDepthM,
+      },
+    } : {}),
     designStyle: d.designStyle.trim(),
     budget: Math.max(0, Math.round(num(d.budget))),
     timelineValue: Math.max(1, Math.round(num(d.timelineValue))),
@@ -249,6 +265,18 @@ export default function PlanEditorSheet({
               <Field label="Floors" keyboardType="number-pad" value={draft.floors} onChangeText={(v) => set("floors", v)} />
             </View>
           </View>
+          {num(draft.areaSqm) > 0 && (
+            <View className="flex-row gap-3">
+              <View className="flex-1">
+                <Field label="Lot width (m)" keyboardType="decimal-pad" value={draft.lotWidthM}
+                  onChangeText={(value) => set("lotWidthM", value)} placeholder="Optional" />
+              </View>
+              <View className="flex-1">
+                <Field label="Lot depth (m)" keyboardType="decimal-pad" value={draft.lotDepthM}
+                  onChangeText={(value) => set("lotDepthM", value)} placeholder="Optional" />
+              </View>
+            </View>
+          )}
           <View className="flex-row gap-3">
             <View className="flex-1">
               <Field label="Bedrooms" keyboardType="number-pad" value={draft.bedrooms} onChangeText={(v) => set("bedrooms", v)} />

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Exceptions\ConstructionPlanGenerationException;
+use App\Http\Requests\StoreProjectRequest;
 use App\Models\Project;
 use App\Models\SupplierProduct;
 use App\Support\HomeownerBudget;
@@ -60,6 +61,7 @@ class ConstructionPlanService
         - AREA — areaSqm is the floor area exactly as the homeowner stated it (190 sqm → 190). Use 0 when the job has no floor area of its own — a repair, repainting, or fixture/finishing job that doesn't add or rebuild floor space (e.g. repainting existing walls, replacing a faucet): do not substitute a wall, ceiling or other surface area for it. Never add a garage, porch, driveway or any other extra to it, and never round, "adjust" or recompute it; change it only when they give a new figure.
         - FLOORS — floors is how many storeys the job's own construction spans (a new 2-storey house → 2). Use 0 for the same kind of area-less repair/repainting/fixture job that gets areaSqm 0 — it isn't building or touching a storey of its own, even though it physically happens inside an existing multi-storey house.
         - GARAGE — garageCars is the homeowner's stated car capacity; no parking means 0. When positive, include garage area (about 18 sqm/car), slab, walls/roof, driveway and door in the budget, materials and phase tasks — but not in areaSqm. For unrelated repairs/renovations use 0. Never add an unrequested garage.
+        - LAYOUT — Copy explicitly stated lot width and depth in meters to layoutBrief (0 for each unknown side; never treat floor area as lot size). Keep requested extra spaces, flooring and open-plan preference consistent with the concepts, phases and material estimate. Preserve them on revisions unless the homeowner changes them.
         - Keep other lists concise: 5-8 phases, 8-14 materials.
         - For each phase, include a tasks checklist of 3-6 short, concrete, checkable work items specific to that phase (e.g. for a "Foundation" phase: "Site clearing", "Land filling", "Excavation", "Rebar installation", "Concrete pouring"). These become a to-do checklist the contractor checks off as work is completed.
         - Order phases and tasks chronologically: site preparation, foundation, structure, roofing, MEP, finishing. durationWeeks is whole calendar weeks, not effort; durations must total about the timeline expressed in weeks — timelineValue weeks if timelineUnit is "weeks", timelineValue × 4.3 weeks if "months", or timelineValue ÷ 7 weeks (minimum 1) if "days".
@@ -371,6 +373,15 @@ class ConstructionPlanService
             }
             if ($toolCallName === 'submit_construction_plan') {
                 if ($this->isCoherentPlan($arguments)) {
+                    if (isset($arguments['layoutBrief'])) {
+                        $checked = validator(['layoutBrief' => $arguments['layoutBrief']], StoreProjectRequest::layoutBriefRules());
+                        if ($checked->fails()) {
+                            unset($arguments['layoutBrief']);
+                        } else {
+                            $arguments['layoutBrief'] = $checked->validated()['layoutBrief'];
+                        }
+                    }
+
                     return $arguments;
                 }
                 Log::warning('Construction plan attempt retried: the submitted plan failed the coherence check.', [
@@ -828,12 +839,24 @@ class ConstructionPlanService
                         ],
                         'exteriorConcept' => ['type' => 'string', 'description' => '1-2 sentence exterior design concept'],
                         'interiorConcept' => ['type' => 'string', 'description' => '1-2 sentence interior design concept'],
+                        'layoutBrief' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'lotWidthM' => ['type' => 'number', 'description' => 'Street frontage in metres, or 0 if unstated.'],
+                                'lotDepthM' => ['type' => 'number', 'description' => 'Lot length in metres, or 0 if unstated.'],
+                                'extraSpaces' => ['type' => 'array', 'items' => ['type' => 'string', 'enum' => ['study', 'laundry', 'storage', 'porch', 'utility']], 'description' => 'Only explicitly requested supported additional rooms.'],
+                                'floorFinish' => ['type' => 'string', 'enum' => ['wood', 'tile', 'concrete', 'unspecified']],
+                                'openPlan' => ['type' => 'boolean', 'description' => 'Open-plan living and dining when requested.'],
+                            ],
+                            'required' => ['lotWidthM', 'lotDepthM', 'extraSpaces', 'floorFinish', 'openPlan'],
+                            'additionalProperties' => false,
+                        ],
                         'totalEstimate' => ['type' => 'number', 'description' => 'YOUR independent realistic cost estimate for the scope in PHP — the sum of budgetBreakdown. Never fitted to the homeowner budget.'],
                     ],
                     'required' => [
                         'projectTitle', 'location', 'areaSqm', 'floors', 'bedrooms', 'bathrooms', 'garageCars', 'designStyle',
                         'budget', 'timelineValue', 'timelineUnit', 'phases', 'budgetBreakdown', 'materials',
-                        'exteriorConcept', 'interiorConcept', 'totalEstimate',
+                        'exteriorConcept', 'interiorConcept', 'layoutBrief', 'totalEstimate',
                     ],
                     'additionalProperties' => false,
                 ],
