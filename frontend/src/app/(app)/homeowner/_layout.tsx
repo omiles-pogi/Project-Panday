@@ -40,8 +40,8 @@ export default function HomeownerLayout() {
           </Pressable>
         } /> }} />
         <Drawer.Screen name="profile" options={withHeader("Profile")} />
-        <Drawer.Screen name="find-team" options={{ ...withHeader("Find Your Team"), drawerItemStyle: { display: "none" },
-          header: () => <HomeownerHeader title="Find Your Team" backTo="/homeowner/marketplace" backLabel="Back to Workers" /> }} />
+        <Drawer.Screen name="find-team" options={{ ...withHeader("Find Contractors"), drawerItemStyle: { display: "none" },
+          header: () => <HomeownerHeader title="Find Contractors" backTo="/homeowner/marketplace" backLabel="Back to Team" /> }} />
       </Drawer>
     </PlanProvider>
   );

@@ -18,7 +18,7 @@ const ICON: Record<string, keyof typeof Ionicons.glyphMap> = {
   "budget-monitor": "pie-chart-outline", marketplace: "people-outline",
 };
 const LABEL: Record<string, string> = {
-  index: "Home", progress: "Progress", "budget-monitor": "Budget", marketplace: "Workers",
+  index: "Home", progress: "Progress", "budget-monitor": "Budget", marketplace: "Team",
 };
 
 /** One in-flow shell reserves the entire floating silhouette, keeping screen controls clear. */

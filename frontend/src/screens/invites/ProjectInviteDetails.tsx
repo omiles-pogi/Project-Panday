@@ -86,7 +86,7 @@ export default function ProjectInviteDetails({ role, requestId }: { role: Role; 
   const { request, project } = data;
   const status = STATUS_META[request.status];
   const team = [
-    ...project.contractors.map((c) => ({ ...c, role: c.specialization ?? "Contractor" })),
+    ...project.contractors.map((c) => ({ ...c, role: "Contractor" })),
     ...project.workers.map((w) => ({ ...w, role: w.trade ?? "Worker" })),
   ];
 

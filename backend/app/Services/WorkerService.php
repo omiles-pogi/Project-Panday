@@ -7,6 +7,7 @@ use App\Models\WorkerProfile;
 use App\Models\WorkerRating;
 use App\Support\ProfilePhotoVisibility;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -29,23 +30,27 @@ class WorkerService
             $attributes['min_daily_wage'] = $data['min_daily_wage'];
         }
 
-        $profile = $worker->workerProfile()->updateOrCreate(['user_id' => $worker->id], $attributes);
-
         $skills = collect($data['skills'])
             ->map(fn (string $skill) => trim($skill))
-            ->filter()
+            ->filter(fn (string $skill) => $skill !== '')
             ->unique(fn (string $skill) => Str::lower($skill))
             ->values();
 
-        $profile->skills()->delete();
-        $profile->skills()->createMany($skills->map(fn (string $skill) => ['skill' => $skill])->all());
+        $profile = DB::transaction(function () use ($worker, $attributes, $skills) {
+            User::query()->whereKey($worker->id)->lockForUpdate()->firstOrFail(['id']);
+            $profile = $worker->workerProfile()->updateOrCreate(['user_id' => $worker->id], $attributes);
+            $profile->skills()->delete();
+            $profile->skills()->createMany($skills->map(fn (string $skill) => ['skill' => $skill])->all());
+
+            return $profile->load('skills');
+        });
 
         // The wages the app worked out from their old minimum follow the new one; ones a person set by hand don't move.
         if (array_key_exists('min_daily_wage', $data)) {
             $this->wages->syncForWorker($worker);
         }
 
-        return $profile->load('skills');
+        return $profile;
     }
 
     /**
@@ -68,14 +73,16 @@ class WorkerService
             ->get()
             ->map(function (User $worker) use ($wantedTrade, $wantedSkills, $viewer) {
                 $profile = $worker->workerProfile;
-                $workerSkills = $profile->skills->map(fn ($s) => Str::lower($s->skill));
+                $workerSkills = $profile->skills->map(fn ($s) => Str::lower(trim($s->skill)));
 
                 $tradeScore = 0;
                 if ($wantedTrade) {
-                    $workerTrade = Str::lower($profile->trade);
+                    $workerTrade = Str::lower(trim($profile->trade));
                     if ($workerTrade === $wantedTrade) {
                         $tradeScore = 50;
-                    } elseif (str_contains($workerTrade, $wantedTrade) || str_contains($wantedTrade, $workerTrade)) {
+                    } elseif ($workerSkills->containsStrict($wantedTrade)) {
+                        $tradeScore = 35;
+                    } elseif ($workerTrade !== '' && (str_contains($workerTrade, $wantedTrade) || str_contains($wantedTrade, $workerTrade))) {
                         $tradeScore = 20;
                     }
                 }

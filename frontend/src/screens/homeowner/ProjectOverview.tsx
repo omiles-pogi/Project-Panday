@@ -467,7 +467,7 @@ export default function ProjectOverview() {
         <Text className="text-xs mb-3 leading-5 text-muted-foreground">Wages are filled in automatically when your team joins. Automatic amounts are estimates; custom amounts are optional.</Text>
         {project.contractors.length === 0 && project.workers.length === 0 ? (
           <Text className="text-xs text-muted-foreground">
-            No contractors or workers added yet. Search and add your team from Find Your Team.
+            No contractors or workers added yet. Find a contractor team to get started.
           </Text>
         ) : (
           <View style={{ gap: 8 }}>
@@ -476,7 +476,7 @@ export default function ProjectOverview() {
                 <Ionicons name="business-outline" size={16} color="#10b981" />
                 <View className="flex-1">
                   <Text className="text-xs font-medium text-foreground">{c.companyName || c.name}</Text>
-                  <Text className="text-xs text-muted-foreground">{c.specialization || "Contractor"}</Text>
+                  <Text className="text-xs text-muted-foreground">Contractor</Text>
                   <Text className="text-xs mt-0.5" style={{ color: c.wage ? "#10b981" : "#6b7280" }}>{wageLine(c.wage)}</Text>
                 </View>
                 <WageButton

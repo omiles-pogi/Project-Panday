@@ -1,6 +1,13 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { ActivityIndicator, Pressable, Text } from "react-native";
 import RoleDrawer from "@/components/RoleDrawer";
 import WorkerFloatingTabBar from "@/components/WorkerFloatingTabBar";
+import { PageHeader, Screen, SubmitButton } from "@/components/ui";
+import { useAuth } from "@/context/AuthContext";
+import Skills from "@/screens/worker/Skills";
+import { fetchWorkerProfile } from "@/services/api/workers";
 import type { DrawerNavItem } from "@/components/RoleDrawerContent";
+import type { WorkerPublicProfile } from "@/types/worker";
 
 const NAV_ITEMS: DrawerNavItem[] = [
   { href: "/worker", label: "Dashboard", icon: "home-outline" },
@@ -12,7 +19,8 @@ const NAV_ITEMS: DrawerNavItem[] = [
 ];
 
 export default function WorkerLayout() {
-  return (
+  const { user } = useAuth();
+  const drawer = (
     <RoleDrawer
       role="worker"
       footer={<WorkerFloatingTabBar />}
@@ -25,4 +33,42 @@ export default function WorkerLayout() {
       ]}
     />
   );
+  return user?.role === "worker" ? <WorkerProfileSetup key={user.id} workerId={user.id}>{drawer}</WorkerProfileSetup> : drawer;
+}
+
+function WorkerProfileSetup({ workerId, children }: { workerId: number; children: ReactNode }) {
+  const { logout } = useAuth();
+  const [result, setResult] = useState<WorkerPublicProfile | "complete" | "error" | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      controller.abort();
+      setResult("error");
+    }, 15000);
+    fetchWorkerProfile(workerId, controller.signal).then(profile => {
+      if (!controller.signal.aborted) setResult(profile.trade?.trim() ? "complete" : profile);
+    }).catch(() => {
+      if (!controller.signal.aborted) setResult("error");
+    }).finally(() => clearTimeout(timer));
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [workerId, attempt]);
+
+  if (result === "complete") return children;
+  if (result && result !== "error") return <Skills setup={{ profile: result, onComplete: () => setResult("complete") }} />;
+
+  return <Screen>
+    <PageHeader title="Skills & Profile" />
+    {result === "error" ? <>
+      <Text className="text-sm text-danger" accessibilityRole="alert">Could not load your worker profile.</Text>
+      <SubmitButton label="Retry" onPress={() => { setResult(null); setAttempt(value => value + 1); }} />
+      <Pressable accessibilityRole="button" onPress={() => void logout()} className="self-center p-3">
+        <Text className="font-medium text-danger">Sign out</Text>
+      </Pressable>
+    </> : <ActivityIndicator accessibilityLabel="Loading worker profile" color="#f59e0b" />}
+  </Screen>;
 }

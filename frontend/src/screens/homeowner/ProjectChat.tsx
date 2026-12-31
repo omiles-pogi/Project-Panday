@@ -428,7 +428,7 @@ function SummaryCard({ plan, overviewProjectId }: { plan: ConstructionPlan; over
           onPress={() => router.push({ pathname: "/homeowner/find-team", params: { directorySession: `${Date.now()}-${Math.random().toString(36).slice(2)}` } } as never)}
           className="py-2.5 rounded-xl items-center bg-primary"
         >
-          <Text className="text-sm font-bold text-primary-foreground">Find Your Team →</Text>
+          <Text className="text-sm font-bold text-primary-foreground">Find Contractors →</Text>
         </Pressable>
         {overviewProjectId !== undefined && (
           <Pressable
@@ -511,7 +511,7 @@ const NEXT_LABEL: Record<ResolvedStage, string> = {
 
 /**
  * Rebuilds the visible chat thread from PlanContext's persistent history when this screen
- * (re)mounts — e.g. after navigating to Find Your Team and back. Without this, the conversation
+ * (re)mounts — e.g. after navigating to Find Contractors and back. Without this, the conversation
  * looks "deleted" because this component's own message bubbles are local state that starts over
  * on every mount, even though the underlying plan and AI conversation are still intact in context.
  * Resuming at `stage` (also persisted in context) is what makes it reopen on whatever approval

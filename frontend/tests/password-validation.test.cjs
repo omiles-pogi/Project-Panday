@@ -164,10 +164,18 @@ test('all registration roles retain required verification fields and the immedia
       app.change(required.licenseLabel, 'ID-1234');
       if (required.businessLabel) app.change(required.businessLabel, 'Preview Business');
     }
+    if (role === 'contractor') {
+      const screen = app.render();
+      assert.deepEqual(nodes(screen, 'Field').map(node => node.props.label), [
+        'Name', 'Email', 'Password', 'Confirm password', required.businessLabel, required.licenseLabel,
+      ]);
+      assert.match(text(screen), /After approval, open Company Profile and add your team roles under Team Details/);
+    }
     assert.equal(app.button().props.disabled, false);
     const handler = app.button().props.onPress;
     const pending = handler(); await handler();
     assert.equal(calls, 1); assert.equal(payload.role, role); assert.equal(app.button().props.disabled, true);
+    if (role === 'contractor') assert.equal('specialization' in payload, false);
     assert.equal(nodes(app.render(), 'Field')[0].props.editable, false);
     release(); await pending; assert.equal(app.button().props.disabled, false);
   }

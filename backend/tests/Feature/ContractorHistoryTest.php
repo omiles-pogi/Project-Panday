@@ -59,6 +59,9 @@ class ContractorHistoryTest extends TestCase
         $response = $this->getJson('/api/contractor-history')->assertOk()->assertJsonCount(3);
         $this->assertSame([$new->id, $old->id, $legacy->id], $response->json('*.id'));
         $response->assertJsonPath('0.homeownerName', $new->user->name)->assertJsonPath('2.completedAt', null);
+        Sanctum::actingAs($new->user);
+        $this->getJson("/api/contractors/{$contractor->id}")->assertOk()
+            ->assertJsonPath('completedProjectCount', 3)->assertJsonMissingPath('projects');
     }
 
     public function test_guests_and_all_other_roles_are_blocked(): void

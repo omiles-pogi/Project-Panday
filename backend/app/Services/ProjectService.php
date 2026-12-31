@@ -888,6 +888,9 @@ class ProjectService
     {
         $eagerLoad = ['phases.tasks', 'workers.workerProfile', 'contractors.contractorProfile', 'user'];
         $asContractor = $user->contractorAssignments()->with($eagerLoad);
+        if ($user->role === 'contractor') {
+            $asContractor->with(['workerRequests' => fn ($query) => $query->where('status', 'pending')->select('project_id', 'worker_id')]);
+        }
         $asWorker = $user->workerAssignments()->with($eagerLoad);
 
         $projects = $asContractor->get()->merge($asWorker->get())->unique('id');
@@ -899,6 +902,7 @@ class ProjectService
             return array_merge($presented, [
                 'ownerName' => $project->user->name,
                 ...($user->role === 'worker' ? ['projectType' => app(WorkerHistoryService::class)->projectTypeFor($project)] : []),
+                ...($project->relationLoaded('workerRequests') ? ['pendingWorkerIds' => $project->workerRequests->pluck('worker_id')] : []),
                 // The viewer's own pay on this project, so their screen doesn't have to dig it out of the team list.
                 'myWage' => $mine['wage'] ?? null,
             ]);

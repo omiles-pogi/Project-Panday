@@ -16,6 +16,11 @@ class ContractorHistoryService
             ->whereHas('user', fn ($query) => $query->where('role', 'homeowner'));
     }
 
+    public function countFor(User $contractor): int
+    {
+        return $this->completed($contractor)->count();
+    }
+
     public function listFor(User $contractor): Collection
     {
         return $this->completed($contractor)->with(['user:id,name', 'phases'])

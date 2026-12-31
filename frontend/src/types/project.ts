@@ -170,6 +170,7 @@ export interface DashboardData {
 
 export interface MyProject extends DashboardProject {
   ownerName: string;
+  pendingWorkerIds?: number[];
   /** Safe saved floor/style summary on worker assignment responses; never the raw plan. */
   projectType?: string | null;
   canManageChecklist: boolean;

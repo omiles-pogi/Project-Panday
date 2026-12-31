@@ -60,7 +60,58 @@ class ContractorRecommendationTest extends TestCase
         ])->assertStatus(403);
     }
 
-    public function test_search_ranks_closer_specialization_and_skill_matches_higher(): void
+    public function test_team_roles_are_saved_publicly_and_preserved_when_an_older_client_omits_them(): void
+    {
+        $contractor = $this->contractor();
+        Sanctum::actingAs($contractor);
+        $profile = [
+            'company_name' => 'Omiles Contractor Team',
+            'years_experience' => 5,
+        ];
+
+        $this->putJson('/api/contractor-profile', $profile + ['team_roles' => ['Engineer', 'Architect']])
+            ->assertOk()->assertJsonPath('team_roles', ['Engineer', 'Architect']);
+        $this->putJson('/api/contractor-profile', $profile)
+            ->assertOk()->assertJsonPath('team_roles', ['Engineer', 'Architect']);
+        $this->putJson('/api/contractor-profile', $profile + ['team_roles' => ['Engineer', 'Engineer', 'Unsupported role']])
+            ->assertUnprocessable()->assertJsonValidationErrors(['team_roles.1', 'team_roles.2']);
+
+        Sanctum::actingAs($this->homeowner());
+        $this->getJson("/api/contractors/{$contractor->id}")->assertOk()->assertJsonPath('teamRoles', ['Engineer', 'Architect']);
+        $this->getJson('/api/contractors')->assertOk()->assertJsonPath('0.teamRoles', ['Engineer', 'Architect']);
+
+        Sanctum::actingAs($contractor);
+        $this->putJson('/api/contractor-profile', $profile + ['team_roles' => []])
+            ->assertOk()->assertJsonPath('team_roles', []);
+    }
+
+    public function test_availability_can_be_saved_or_cleared_without_replacing_legacy_skills(): void
+    {
+        $contractor = $this->contractor(['license_number' => 'TEST-VERIFICATION-ID']);
+        Sanctum::actingAs($contractor);
+        $profile = ['company_name' => 'Omiles Contractor Team', 'years_experience' => 5];
+
+        $this->putJson('/api/contractor-profile', $profile + ['skills' => ['Permitting'], 'availability_status' => 'accepting_projects'])
+            ->assertOk()->assertJsonPath('availability_status', 'accepting_projects');
+        $this->putJson('/api/contractor-profile', $profile + ['availability_status' => 'weekends'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['availability_status']);
+        $this->putJson('/api/contractor-profile', $profile)->assertOk()
+            ->assertJsonPath('availability_status', 'accepting_projects')->assertJsonCount(1, 'skills');
+
+        $homeowner = $this->homeowner();
+        Sanctum::actingAs($homeowner);
+        $this->getJson("/api/contractors/{$contractor->id}")->assertOk()
+            ->assertJsonPath('availabilityStatus', 'accepting_projects')->assertJsonPath('hasLicenseOnFile', true)
+            ->assertJsonPath('completedProjectCount', 0)->assertJsonMissingPath('license_number');
+
+        Sanctum::actingAs($contractor);
+        $this->putJson('/api/contractor-profile', $profile + ['availability_status' => null])
+            ->assertOk()->assertJsonPath('availability_status', null)->assertJsonCount(1, 'skills');
+        Sanctum::actingAs($homeowner);
+        $this->getJson("/api/contractors/{$contractor->id}")->assertOk()->assertJsonPath('availabilityStatus', null);
+    }
+
+    public function test_search_ignores_specialization_and_preserves_legacy_service_ranking(): void
     {
         $residential = $this->contractor(['name' => 'Residential Contractor']);
         Sanctum::actingAs($residential);
@@ -79,6 +130,8 @@ class ContractorRecommendationTest extends TestCase
         ])->assertStatus(200);
 
         Sanctum::actingAs($this->homeowner());
+        $this->getJson('/api/contractors?specialization=Commercial+Build')
+            ->assertOk()->assertJsonPath('0.id', $residential->id);
         $response = $this->getJson('/api/contractors?specialization=Residential+Renovation&skills[]=Permitting&skills[]=Renovation');
 
         $response->assertStatus(200)->assertJsonCount(2);

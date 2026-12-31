@@ -72,43 +72,49 @@ class DemoPeopleSeeder extends Seeder
         ],
     ];
 
-    /** [name, email, company, license, specialization, years, bio, skills[]] */
+    /** [name, email, company, license, specialization, years, bio, skills[], team roles[]] */
     private const CONTRACTORS = [
         [
             'Porman Reyes', 'porman@panday.test', 'Porman Builders', 'PCAB-DEMO-0001',
             'Residential Construction', 15,
             'General contractor building and renovating single-family homes, from foundation to finishing.',
             ['Residential Construction', 'Renovation', 'Project Management', 'Structural Works'],
+            ['Engineer', 'Architect', 'Foreman'],
         ],
         [
             'Edgar Villamor', 'edgar@panday.test', 'Villamor Construction Corp', 'PCAB-DEMO-0002',
             'Commercial Construction', 18,
             'Commercial contractor delivering retail, office and warehouse buildouts from groundbreaking to turnover.',
             ['Commercial Construction', 'Site Development', 'Structural Works', 'Project Scheduling'],
+            ['Engineer', 'Project Manager', 'Site Supervisor'],
         ],
         [
             'Carmela Fuentes', 'carmela@panday.test', 'Fuentes Renovation Specialists', 'PCAB-DEMO-0003',
             'Renovation & Remodeling', 11,
             'Renovation specialist for home extensions, kitchen and bathroom remodels.',
             ['Renovation', 'Home Extension', 'Kitchen Remodeling', 'Bathroom Remodeling'],
+            ['Architect', 'Foreman'],
         ],
         [
             'Ramil Torres', 'ramil@panday.test', 'Torres Electrical Contracting', 'PCAB-DEMO-0004',
             'Electrical Contracting', 13,
             'Licensed electrical contractor handling full house wiring, panel upgrades and solar-ready installations.',
             ['Electrical Contracting', 'Panel Upgrades', 'Solar-Ready Wiring', 'Permit Compliance'],
+            ['Engineer', 'Site Supervisor'],
         ],
         [
             'Lorna Aquino', 'lorna@panday.test', 'Aquino Plumbing & Sanitary Works', 'PCAB-DEMO-0005',
             'Plumbing & Sanitary Contracting', 10,
             'Plumbing contractor for residential water supply, sewage and septic systems.',
             ['Plumbing Contracting', 'Septic Systems', 'Sewage Lines', 'Water Supply Design'],
+            ['Engineer', 'Foreman'],
         ],
         [
             'Mike Enriquez', 'mike@panday.test', 'Enriquez Interiors & Fit-out', 'PCAB-DEMO-0006',
             'Interior Fit-out & Finishing', 9,
             'Interior fit-out contractor for ceiling works, partitions and finishing carpentry.',
             ['Interior Fit-out', 'Ceiling Works', 'Partition Walls', 'Finishing Carpentry'],
+            ['Architect', 'Project Manager', 'Foreman'],
         ],
     ];
 
@@ -166,7 +172,7 @@ class DemoPeopleSeeder extends Seeder
             }
         }
 
-        foreach (self::CONTRACTORS as [$name, $email, $company, $license, $specialization, $years, $bio, $skills]) {
+        foreach (self::CONTRACTORS as [$name, $email, $company, $license, $specialization, $years, $bio, $skills, $teamRoles]) {
             $user = $this->account($name, $email, 'contractor', $company, $license);
             $profile = $user->contractorProfile()->updateOrCreate([], [
                 'company_name' => $company,
@@ -174,6 +180,9 @@ class DemoPeopleSeeder extends Seeder
                 'years_experience' => $years,
                 'bio' => $bio,
             ]);
+            if ($profile->team_roles === null) {
+                $profile->update(['team_roles' => $teamRoles]);
+            }
             foreach ($skills as $skill) {
                 $profile->skills()->firstOrCreate(['skill' => $skill]);
             }

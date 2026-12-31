@@ -51,7 +51,7 @@ export default function Dashboard() {
 
         {active.length === 0 && (
           <Text className="text-xs text-muted-foreground px-1">
-            No active projects yet. Homeowners can invite you from Find Your Team, or tap &quot;Browse&quot; below
+            No active projects yet. Homeowners can invite you from Find Contractors, or tap &quot;Browse&quot; below
             to find projects looking for a contractor.
           </Text>
         )}

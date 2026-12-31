@@ -8,7 +8,7 @@ const NAV_ITEMS: DrawerNavItem[] = [
   { href: "/homeowner/progress", label: "Progress", icon: "stats-chart-outline" },
   { href: "/homeowner/history", label: "History", icon: "time-outline", matchChildren: true },
   { href: "/homeowner/budget-monitor", label: "Budget Monitor", icon: "pie-chart-outline" },
-  { href: "/homeowner/marketplace", label: "Find Your Team", icon: "people-outline" },
+  { href: "/homeowner/marketplace", label: "Find Contractors", icon: "people-outline" },
   { href: "/homeowner/approvals", label: "Material Approvals", icon: "clipboard-outline" },
   { href: "/homeowner/messages", label: "Messages", icon: "chatbubbles-outline", chatBadge: true },
   { href: "/homeowner/supplier-catalog", label: "Supplier Catalog", icon: "storefront-outline" },

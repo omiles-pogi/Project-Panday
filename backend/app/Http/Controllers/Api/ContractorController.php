@@ -7,6 +7,7 @@ use App\Http\Requests\RateContractorRequest;
 use App\Http\Requests\SearchContractorsRequest;
 use App\Http\Requests\UpdateContractorProfileRequest;
 use App\Models\User;
+use App\Services\ContractorHistoryService;
 use App\Services\ContractorService;
 use Illuminate\Http\JsonResponse;
 
@@ -23,21 +24,20 @@ class ContractorController extends Controller
 
     public function search(SearchContractorsRequest $request): JsonResponse
     {
-        $results = $this->contractors->search(
-            $request->validated('specialization'),
-            $request->validated('skills') ?? []
-        );
+        $results = $this->contractors->search($request->validated('skills') ?? []);
 
         return response()->json($results);
     }
 
-    public function show(User $contractor): JsonResponse
+    public function show(User $contractor, ContractorHistoryService $history): JsonResponse
     {
         if ($contractor->role !== 'contractor') {
             return response()->json(['error' => 'Not a contractor account.'], 404);
         }
 
-        return response()->json($this->contractors->profile($contractor));
+        return response()->json($this->contractors->profile($contractor) + [
+            'completedProjectCount' => $history->countFor($contractor),
+        ]);
     }
 
     public function rate(RateContractorRequest $request, User $contractor): JsonResponse

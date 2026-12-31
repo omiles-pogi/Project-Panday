@@ -14,7 +14,7 @@ export const TOURS: Record<Role, TourStep[]> = {
     { icon: "sparkles-outline", title: "AI Plan", text: "Describe your project in your own words. I'll build a full plan: timeline, budget and materials, and you can pick your suppliers." },
     { icon: "stats-chart-outline", title: "Progress", text: "Once your plan is approved, follow each construction phase here and see what's done." },
     { icon: "pie-chart-outline", title: "Budget", text: "Keep an eye on what you've spent against your estimate so there are no surprises." },
-    { icon: "people-outline", title: "Find your team", text: "Under More, browse contractors and skilled workers and add them to your project." },
+    { icon: "people-outline", title: "Find contractors", text: "Open Team to browse contractor teams and invite one to your project." },
     { icon: "menu-outline", title: "Side menu", text: "Tap the menu icon at the top left for every tool, including material approvals and the supplier catalog. Your project calendar is on the Home screen." },
   ],
   contractor: [

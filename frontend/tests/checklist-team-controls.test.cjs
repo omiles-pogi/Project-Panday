@@ -77,13 +77,11 @@ test('checklist task text follows the theme while toggle, delete, add and phase 
   }
 });
 
-test('drawer skills and services trim and deduplicate before submitting the original search parameters', () => {
+test('worker skills trim and deduplicate before submitting search parameters', () => {
   const model=load('src/utils/workersFilters.ts',{});
-  for(const type of ['worker','contractor']) {
-    const filters=model.normalizeWorkerFilters({type,specialty:'  Residential  ',skills:['  Concrete Work  ','concrete work'],minRate:'',maxRate:''});
-    assert.deepEqual(Array.from(filters.skills),['concrete work']);
-    const query=model.workerFilterQuery(type,filters);
-    assert.deepEqual(Array.from(query.skills),['concrete work']);
-    assert.equal(query[type==='worker'?'trade':'specialization'],'Residential');
-  }
+  const filters=model.normalizeWorkerFilters({specialty:'  Mason  ',skills:['  Concrete Work  ','concrete work'],minRate:'',maxRate:''});
+  assert.deepEqual(Array.from(filters.skills),['concrete work']);
+  const query=model.workerFilterQuery(filters);
+  assert.deepEqual(Array.from(query.skills),['concrete work']);
+  assert.equal(query.trade,'Mason');
 });

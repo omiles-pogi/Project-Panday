@@ -45,7 +45,7 @@ class TeamRecommendationService
         $base = ['projectId' => $project->id, 'projectTitle' => $project->title, 'planApproved' => $approved,
             'method' => 'approved_plan_matching', 'workers' => [], 'contractors' => [], 'requirements' => [],
             'laborBudget' => null, 'remainingLaborBudget' => null, 'contractorBudget' => null,
-            'notice' => 'Matches use approved AI-plan activities and recorded profiles; availability requires confirmation.'];
+            'notice' => 'Contractor teams are ranked by recorded project overlap, ratings and experience. Confirm availability with the team.'];
         if (! $approved) {
             return array_replace($base, ['notice' => 'Approve an ongoing project plan to see project-specific recommendations.']);
         }
@@ -65,106 +65,129 @@ class TeamRecommendationService
         $remaining = $labor !== null && $known ? max(0, $labor - $committed) : null;
         $base = array_replace($base, ['requirements' => array_values($requirements), 'laborBudget' => $labor,
             'remainingLaborBudget' => $remaining, 'contractorBudget' => $this->budget($plan, 'Contractor and Project Management Fee')]);
-        if (! $requirements) {
-            return array_replace($base, ['notice' => 'The saved plan has no specific trade activities we can match reliably. Browse all profiles below.']);
-        }
-        // Existing search services enforce approval and expose supported public profile facts.
-        // Candidate eligibility remains independent of ratings, wage disclosure and AI availability.
-        foreach (['worker', 'contractor'] as $role) {
-            $roleRequirements = $requirements;
-            if ($role === 'contractor') {
-                // Compatibility must be explicit in the approved scope/title, not inferred
-                // from the total budget, floor count or a homeowner's later project rename.
-                foreach ($this->contractorScopes(implode(' ', array_filter([
-                    $plan['projectTitle'] ?? null, $plan['projectType'] ?? null,
-                ], 'is_string'))) as $scope) {
-                    $roleRequirements[$scope] = ['skill' => $scope, 'phases' => []];
-                }
-            }
-            $people = $role === 'worker' ? $this->workers->search(null, [], $owner) : $this->contractors->search(null, []);
-            $assigned = ($role === 'worker' ? $project->workers : $project->contractors)->pluck('id')->all();
-            $assignments = Project::whereIn('status', ['active', Project::PENDING_CONFIRMATION])->whereKeyNot($project->id)
-                ->whereHas($role === 'worker' ? 'workers' : 'contractors', fn ($q) => $q->whereIn('users.id', $people->pluck('id')))
-                ->with($role === 'worker' ? 'workers:id' : 'contractors:id')->get();
-            $matches = [];
-            foreach ($people as $person) {
-                if (in_array($person['id'], $assigned, true)) {
-                    continue;
-                }
-                $profileEvidence = array_merge($person['skills']->all(), [$person[$role === 'worker' ? 'trade' : 'specialization'] ?? '']);
-                $concepts = $this->concepts(implode('; ', $profileEvidence));
-                if ($role === 'contractor' && (! $concepts || array_intersect($concepts, array_keys($requirements)))) {
-                    // A broad "renovation" label cannot rescue a profile whose recorded
-                    // specialty is exclusively an unrelated trade (for example roofing).
-                    $concepts = array_merge($concepts, $this->contractorScopes(implode('; ', $profileEvidence)));
-                }
-                $matched = array_intersect_key($roleRequirements, array_flip($concepts));
-                // Also support literal registered skills beyond the trade vocabulary.
-                foreach ($roleRequirements as $key => $requirement) {
-                    foreach ($profileEvidence as $skill) {
-                        if ($this->normal($skill) === $this->normal($requirement['skill'])) {
-                            $matched[$key] = $requirement;
-                        }
-                    }
-                }
-                if (! $matched) {
-                    continue;
-                }
-                $phases = [];
-                foreach ($matched as $requirement) {
-                    foreach ($requirement['phases'] as $phase) {
-                        $phases[$phase['index']] = $phase;
-                    }
-                }
-                $days = $phases && ! collect($matched)->contains(fn ($r) => ! $r['phases'])
-                    && ! collect($phases)->contains(fn ($p) => $p['workingDays'] === null)
-                    ? array_sum(array_column($phases, 'workingDays')) : null;
-                $rate = $role === 'worker' && ($person['minDailyWage'] ?? 0) > 0 ? $person['minDailyWage'] : null;
-                $estimate = $rate !== null && $days !== null ? $rate * $days : null;
-                $budgetFit = $remaining !== null && $estimate !== null ? $estimate <= $remaining : null;
-                $overlaps = 0;
-                $scheduleKnown = $phases && ! collect($phases)->contains(fn ($p) => ! $p['start'] || ! $p['end']);
-                foreach ($assignments as $other) {
-                    if (! ($role === 'worker' ? $other->workers : $other->contractors)->contains('id', $person['id'])) {
-                        continue;
-                    }
-                    if (! $other->started_at) {
-                        $scheduleKnown = false;
-                        continue;
-                    }
-                    foreach ($phases as $phase) {
-                        if ($phase['start'] && $phase['end'] && $other->started_at->toDateString() <= $phase['end']
-                            && $other->timelineEndDate($other->started_at)->toDateString() >= $phase['start']) {
-                            $overlaps++;
-                            break;
-                        }
-                    }
-                }
-                $skills = array_column($matched, 'skill');
-                $phaseNames = array_values(array_unique(array_column($phases, 'name')));
-                $current = count(array_filter($phases, fn ($p) => $p['start'] && $p['end'] && $p['start'] <= now()->toDateString() && $p['end'] >= now()->toDateString()));
-                $matches[] = Arr::except($person, ['email', 'score', 'matchedSkillCount']) + [
-                    'matchedSkillCount' => count($matched),
-                    'role' => $role, 'matchedSkills' => $skills, 'matchedPhases' => $phaseNames,
-                    'reason' => 'Recorded '.($role === 'worker' ? 'trade/skills' : 'specialization/services').' match '.implode(', ', $skills)
-                        .($phaseNames ? ' in the approved activities: '.implode(', ', $phaseNames).'.' : ' explicitly required by the approved plan.'),
-                    'estimatedDays' => $days, 'estimatedWage' => $estimate,
-                    'durationBasis' => $days === null ? null : 'Provisional full matching-phase duration; saved dates or approved durationWeeks, using the app working-days/month convention. Not a staffing commitment.',
-                    'budgetFit' => $budgetFit, 'scheduleOverlapCount' => $overlaps,
-                    'availability' => $overlaps ? 'Recorded assignment overlap; confirm scheduling' : 'Availability not verified',
-                    'scheduleChecked' => (bool) $scheduleKnown, 'bestMatch' => false,
-                    '_rank' => [count($matched), $current, $budgetFit === true ? 1 : 0, -$overlaps, $person['averageRating'] ?? 0],
-                ];
-            }
-            usort($matches, fn ($a, $b) => ($b['_rank'] <=> $a['_rank']) ?: ($a['id'] <=> $b['id']));
-            // A best-match claim needs a strictly stronger skills match, not merely a rating tie-break.
-            if (count($matches) > 1 && $matches[0]['_rank'][0] > $matches[1]['_rank'][0]) {
-                $matches[0]['bestMatch'] = true;
-            }
-            $base[$role === 'worker' ? 'workers' : 'contractors'] = array_map(fn ($m) => Arr::except($m, ['_rank']), $matches);
+        $base['contractors'] = $this->contractorTeams($project);
+        if ($requirements) {
+            $base['workers'] = $this->workerMatches($project, $owner, $requirements, $remaining);
         }
 
         return $base;
+    }
+
+    private function contractorTeams(Project $project): array
+    {
+        $people = $this->contractors->search()->whereNotIn('id', $project->contractors->modelKeys());
+        $start = $project->started_at;
+        $end = $start ? $project->timelineEndDate($start) : null;
+        $assignments = $people->isNotEmpty() && $start && $end
+            ? Project::whereIn('status', ['active', Project::PENDING_CONFIRMATION])->whereKeyNot($project->id)
+                ->whereHas('contractors', fn ($query) => $query->whereIn('users.id', $people->pluck('id')))
+                ->with('contractors:id')->get()
+            : collect();
+        $matches = $people->map(function (array $person) use ($start, $end, $assignments) {
+            $otherProjects = $assignments->filter(fn ($other) => $other->contractors->contains('id', $person['id']));
+            $overlaps = $otherProjects->filter(fn ($other) => $other->started_at
+                && $other->started_at->toDateString() <= $end->toDateString()
+                && $other->timelineEndDate($other->started_at)->toDateString() >= $start->toDateString())->count();
+
+            return Arr::except($person, ['email', 'score', 'matchedSkillCount', 'specialization']) + [
+                'role' => 'contractor', 'matchedSkillCount' => 0, 'matchedSkills' => [], 'matchedPhases' => [],
+                'reason' => 'Approved contractor team for this project. Review the team details and confirm the scope with the contractor.',
+                'estimatedDays' => null, 'estimatedWage' => null, 'durationBasis' => null, 'budgetFit' => null,
+                'scheduleOverlapCount' => $overlaps,
+                'availability' => match (true) {
+                    $person['availabilityStatus'] === 'unavailable' => 'Unavailable (self-reported)',
+                    $overlaps > 0 => 'Recorded assignment overlap; confirm scheduling',
+                    $person['availabilityStatus'] === 'accepting_projects' => 'Accepting projects (self-reported)',
+                    default => 'Confirm availability',
+                },
+                'scheduleChecked' => $start !== null && $otherProjects->every(fn ($other) => $other->started_at !== null),
+                'bestMatch' => false,
+            ];
+        });
+
+        return $matches->sortBy([
+            ['scheduleOverlapCount', 'asc'], ['averageRating', 'desc'], ['yearsExperience', 'desc'], ['id', 'asc'],
+        ])->values()->all();
+    }
+
+    private function workerMatches(Project $project, User $owner, array $requirements, ?int $remaining): array
+    {
+        $people = $this->workers->search(null, [], $owner);
+        $assigned = $project->workers->pluck('id')->all();
+        $assignments = Project::whereIn('status', ['active', Project::PENDING_CONFIRMATION])->whereKeyNot($project->id)
+            ->whereHas('workers', fn ($q) => $q->whereIn('users.id', $people->pluck('id')))
+            ->with('workers:id')->get();
+        $matches = [];
+        foreach ($people as $person) {
+            if (in_array($person['id'], $assigned, true)) {
+                continue;
+            }
+            $profileEvidence = array_merge($person['skills']->all(), [$person['trade'] ?? '']);
+            $concepts = $this->concepts(implode('; ', $profileEvidence));
+            $matched = array_intersect_key($requirements, array_flip($concepts));
+            // Also support literal registered skills beyond the trade vocabulary.
+            foreach ($requirements as $key => $requirement) {
+                foreach ($profileEvidence as $skill) {
+                    if ($this->normal($skill) === $this->normal($requirement['skill'])) {
+                        $matched[$key] = $requirement;
+                    }
+                }
+            }
+            if (! $matched) {
+                continue;
+            }
+            $phases = [];
+            foreach ($matched as $requirement) {
+                foreach ($requirement['phases'] as $phase) {
+                    $phases[$phase['index']] = $phase;
+                }
+            }
+            $days = $phases && ! collect($matched)->contains(fn ($r) => ! $r['phases'])
+                && ! collect($phases)->contains(fn ($p) => $p['workingDays'] === null)
+                ? array_sum(array_column($phases, 'workingDays')) : null;
+            $rate = ($person['minDailyWage'] ?? 0) > 0 ? $person['minDailyWage'] : null;
+            $estimate = $rate !== null && $days !== null ? $rate * $days : null;
+            $budgetFit = $remaining !== null && $estimate !== null ? $estimate <= $remaining : null;
+            $overlaps = 0;
+            $scheduleKnown = $phases && ! collect($phases)->contains(fn ($p) => ! $p['start'] || ! $p['end']);
+            foreach ($assignments as $other) {
+                if (! $other->workers->contains('id', $person['id'])) {
+                    continue;
+                }
+                if (! $other->started_at) {
+                    $scheduleKnown = false;
+                    continue;
+                }
+                foreach ($phases as $phase) {
+                    if ($phase['start'] && $phase['end'] && $other->started_at->toDateString() <= $phase['end']
+                        && $other->timelineEndDate($other->started_at)->toDateString() >= $phase['start']) {
+                        $overlaps++;
+                        break;
+                    }
+                }
+            }
+            $skills = array_column($matched, 'skill');
+            $phaseNames = array_values(array_unique(array_column($phases, 'name')));
+            $current = count(array_filter($phases, fn ($p) => $p['start'] && $p['end'] && $p['start'] <= now()->toDateString() && $p['end'] >= now()->toDateString()));
+            $matches[] = Arr::except($person, ['email', 'score', 'matchedSkillCount']) + [
+                'matchedSkillCount' => count($matched),
+                'role' => 'worker', 'matchedSkills' => $skills, 'matchedPhases' => $phaseNames,
+                'reason' => 'Recorded trade/skills match '.implode(', ', $skills)
+                    .($phaseNames ? ' in the approved activities: '.implode(', ', $phaseNames).'.' : ' explicitly required by the approved plan.'),
+                'estimatedDays' => $days, 'estimatedWage' => $estimate,
+                'durationBasis' => $days === null ? null : 'Provisional full matching-phase duration; saved dates or approved durationWeeks, using the app working-days/month convention. Not a staffing commitment.',
+                'budgetFit' => $budgetFit, 'scheduleOverlapCount' => $overlaps,
+                'availability' => $overlaps ? 'Recorded assignment overlap; confirm scheduling' : 'Availability not verified',
+                'scheduleChecked' => (bool) $scheduleKnown, 'bestMatch' => false,
+                '_rank' => [count($matched), $current, $budgetFit === true ? 1 : 0, -$overlaps, $person['averageRating'] ?? 0],
+            ];
+        }
+        usort($matches, fn ($a, $b) => ($b['_rank'] <=> $a['_rank']) ?: ($a['id'] <=> $b['id']));
+        // A best-match claim needs a strictly stronger skills match, not merely a rating tie-break.
+        if (count($matches) > 1 && $matches[0]['matchedSkillCount'] > $matches[1]['matchedSkillCount']) {
+            $matches[0]['bestMatch'] = true;
+        }
+        return array_map(fn ($m) => Arr::except($m, ['_rank']), $matches);
     }
 
     private function requirements(Project $project, array $plan): array
@@ -218,20 +241,6 @@ class TeamRecommendationService
     private function normal(string $text): string
     {
         return trim(preg_replace('/[^\pL\pN]+/u', ' ', Str::lower($text)));
-    }
-
-    private function contractorScopes(string $text): array
-    {
-        $text = $this->normal($text);
-        $scopes = [];
-        if (preg_match('/\b(?:renovation|renovations|remodeling|remodelling)\b/u', $text)) {
-            $scopes[] = 'Renovation contracting';
-        }
-        if (preg_match('/\b(?:residential construction|house construction|home construction|new house|residential building)\b/u', $text)) {
-            $scopes[] = 'Residential construction';
-        }
-
-        return $scopes;
     }
 
     private function budget(array $plan, string $category): ?int

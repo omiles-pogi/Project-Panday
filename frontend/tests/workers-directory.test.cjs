@@ -10,7 +10,7 @@ async function directory(options = {}) {
     react: h.react, 'expo-router': { useFocusEffect: fn => h.react.useEffect(fn, [fn]) },
     'react-native': { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } },
   }, { setInterval: () => 0, clearInterval() {} });
-  const Screen = load('src/components/homeowner/WorkersDirectory.tsx', {
+  const directoryExports = load('src/components/homeowner/WorkersDirectory.tsx', {
     react: h.react, 'react/jsx-runtime': runtime,
     'react-native': { ActivityIndicator: 'Spinner', Text: 'Text', TextInput: 'Search', Pressable: 'Button', View: 'View', Keyboard: { dismiss() {} } },
     '@expo/vector-icons': { Ionicons: 'Icon' },
@@ -21,76 +21,147 @@ async function directory(options = {}) {
     '@/services/api/contractors': { searchContractors: async params => { calls.push(['contractors', params]); return options.contractors ? options.contractors(params) : [contractor(21)]; } },
     './WorkersTabUI': Object.fromEntries(['Action','BuildTeamBanner','Identity','Skills','WorkersSectionTitle'].map(name => [name, name])),
     './TeamProfileDetails': defaults('Profile'),
+    '@/components/ContractorTeamDetails': defaults('TeamDetails'),
     './WorkersFilterDrawer': defaults('FilterDrawer'),
     '@/utils/workersFilters': load('src/utils/workersFilters.ts', {}),
     './ProjectHiringPrompt': { ...defaults('ProjectPrompt'), useHiringProjectPrompt: () => ({ disabled: options.unverified, requireProject: () => attempts++ }) },
-  }).default;
-  const render = () => h.render(() => Screen(options.props ?? {}));
+  });
+  const render = () => h.render(() => {
+    if (options.workersOnly) return directoryExports.WorkerDirectory(options.props ?? {});
+    const directory = directoryExports.default(options.props ?? {});
+    return directory.type(directory.props);
+  });
   return { render, tree: await render(), calls, routes, attempts: () => attempts, h };
 }
 const action = (tree, label) => nodes(tree, 'Action').find(n => n.props.accessibilityLabel === label || n.props.label === label);
 const change = (tree, label, value) => nodes(tree, 'Search').find(n => n.props.accessibilityLabel === label).props.onChangeText(value);
 const openFilters = async app => { nodes(await app.render(), 'Button').find(n => n.props.accessibilityLabel === 'Filter workers').props.onPress(); return nodes(await app.render(),'FilterDrawer')[0]; };
 
-test('Explore Skilled Workers and Explore Contractors forward saved portrait URLs without requiring a project', async () => {
-  const workerUrl = '/api/account/photo/11/worker.jpg'; const contractorUrl = '/api/account/photo/21/contractor.png';
-  const app = await directory({ workers: async () => [worker(11, { photoUrl: workerUrl })], contractors: async () => [contractor(21, { photoUrl: contractorUrl })] });
-  assert.deepEqual(nodes(app.tree, 'Avatar').map(node => node.props.url), [workerUrl, contractorUrl]);
-  assert.equal(app.attempts(), 0);
+test('contractor directory loads workers only and filters by additional and custom specialties', async () => {
+  const app = await directory({ workersOnly: true, workers: async () => [
+    worker(11, { skills: ['Waterproofing Installer', 'Tile Setter'] }),
+    worker(12, { trade: 'Electrician', skills: ['Wiring'] }),
+  ] });
+  assert.deepEqual(app.calls.map(call => call[0]), ['workers']);
+  assert.equal(nodes(app.tree, 'BuildTeamBanner').length, 0);
+  assert.equal(action(app.tree, 'Invite to Project'), undefined);
+  assert.ok(nodes(app.tree, 'Search').some(node => node.props.accessibilityLabel === 'Search workers'));
+  const drawer = await openFilters(app);
+  drawer.props.onApply({ specialty: 'Waterproofing Installer', skills: [], minRate: '', maxRate: '' });
+  drawer.props.onClose();
+  const tree = await app.render();
+  assert.deepEqual(nodes(tree, 'Identity').map(node => node.props.person.id), [11]);
+  action(tree, "View Worker 11's profile").props.onPress();
+  assert.equal(nodes(await app.render(), 'Profile')[0].props.member.id, 11);
+  assert.ok(app.calls.every(call => call[0] === 'workers'));
+  app.h.unmount();
 });
 
-test('the unverified/no-project directory reads both approved APIs without AI requirements or project endpoints', async () => {
-  const app = await directory({ unverified: true });
-  assert.deepEqual(app.calls.map(call => call[0]), ['workers','contractors']);
-  assert.ok(app.calls.every(call => call[1].skills.length === 0));
-  assert.deepEqual(nodes(app.tree, 'Identity').map(n => n.props.person.id), [11,12,21]);
-  assert.ok(nodes(app.tree, 'Identity').every(n => n.props.person.matchedSkillCount === 0), 'normal browse includes non-AI matches');
-  assert.deepEqual(nodes(app.tree, 'WorkersSectionTitle').map(n => text(n)), ['Explore Skilled Workers','Explore Contractors']);
-  assert.equal(nodes(app.tree, 'BuildTeamBanner')[0].props.canInvite, true);
-  nodes(app.tree, 'BuildTeamBanner')[0].props.onBrowse(); assert.deepEqual(app.routes, ['/homeowner/find-team']);
-  assert.equal(nodes(app.tree, 'ProjectPrompt').length, 1);
+test('contractor worker invites use only the chosen ongoing assignment and show saved pending requests', async () => {
+  const h = hooks(), invitations = [];
+  const project = { id: 7, title: 'Ongoing Project', status: 'active', workers: [worker(13)], pendingWorkerIds: [14] };
+  const other = { id: 8, title: 'Another Project', status: 'active', workers: [] };
+  const finished = { id: 9, title: 'Finished Project', status: 'completed', workers: [] };
+  const gate = deferred();
+  let refreshes = 0;
+  const Route = load('src/app/(app)/contractor/workers.tsx', {
+    react: h.react, 'react/jsx-runtime': runtime, 'react-native': { Text: 'Text', View: 'View' },
+    '@/components/homeowner/WorkersDirectory': { WorkerDirectory: 'WorkerDirectory' },
+    '@/components/homeowner/WorkersTabUI': { Action: 'Action', WorkersSectionTitle: 'Title' },
+    '@/hooks/useFocusedResource': { useFocusedResource: () => ({
+      data: [project, other, finished], loading: false, error: null,
+      refresh: async () => { refreshes++; project.pendingWorkerIds.push(11); },
+    }) },
+    '@/services/api/projects': {
+      fetchMyProjects: async () => [],
+      assignWorkerToProject: async (...args) => { invitations.push(args); return gate.promise; },
+    },
+  }).default;
+  let tree = await h.render(Route);
+  assert.equal(tree.props.renderInvite(worker(11)), null);
+  assert.equal(action(tree.props.header, 'Finished Project'), undefined);
+  action(tree.props.header, 'Ongoing Project').props.onPress();
+  tree = await h.render(Route);
+  assert.equal(action(tree.props.renderInvite(worker(13)), 'On Project').props.disabled, true);
+  assert.equal(action(tree.props.renderInvite(worker(14)), 'Request Pending').props.disabled, true);
+  const send = action(tree.props.renderInvite(worker(11)), 'Invite to Project').props.onPress;
+  send(); send();
+  assert.deepEqual(invitations, [[7, 11]]);
+  gate.resolve({ status: 'pending' });
+  await tick();
+  tree = await h.render(Route);
+  assert.equal(refreshes, 1);
+  assert.equal(action(tree.props.renderInvite(worker(11)), 'Request Pending').props.disabled, true);
+  action(tree.props.header, 'Another Project').props.onPress();
+  tree = await h.render(Route);
+  assert.equal(action(tree.props.renderInvite(worker(11)), 'Invite to Project').props.disabled, false);
+  h.unmount();
 });
 
-test('public worker/contractor profiles open without a project, and Invite uses only the guarded planning prompt', async () => {
+test('homeowners browse contractor teams first and can open worker profiles without a project', async () => {
+  const workerUrl = '/api/account/photo/11/worker.jpg';
+  const contractorUrl = '/api/account/photo/21/contractor.png';
+  const home = await directory({
+    unverified: true,
+    contractors: async () => [contractor(21, { photoUrl: contractorUrl, teamRoles: ['Engineer'] })],
+    workers: async () => [worker(11, { photoUrl: workerUrl })],
+  });
+  assert.deepEqual(home.calls.map(call => call[0]), ['workers', 'contractors']);
+  assert.deepEqual(nodes(home.tree, 'Avatar').map(node => node.props.url), [contractorUrl, workerUrl]);
+  assert.deepEqual(nodes(home.tree, 'Identity').map(node => node.props.person.name), ['Construction Company', 'Worker 11']);
+  assert.deepEqual(nodes(home.tree, 'TeamDetails')[0].props.roles, ['Engineer']);
+  assert.deepEqual(nodes(home.tree, 'WorkersSectionTitle').map(node => text(node)), ['Explore Contractors', 'Explore Skilled Workers']);
+  assert.equal(nodes(home.tree, 'Action').filter(node => node.props.label === 'Invite to Project').length, 1);
+  action(home.tree, "View Worker 11's profile").props.onPress();
+  assert.deepEqual({ ...nodes(await home.render(), 'Profile')[0].props.member }, { id: 11, name: 'Worker 11', role: 'worker' });
+  assert.equal(nodes(home.tree, 'ProjectPrompt').length, 1);
+  nodes(home.tree, 'BuildTeamBanner')[0].props.onBrowse();
+  assert.deepEqual(home.routes, ['/homeowner/find-team']);
+  const trade = await directory({ workersOnly: true, workers: async () => [worker(11, { photoUrl: workerUrl })] });
+  assert.deepEqual(nodes(trade.tree, 'Avatar').map(node => node.props.url), [workerUrl]);
+  assert.deepEqual(trade.calls.map(call => call[0]), ['workers']);
+});
+
+test('a homeowner can open a contractor team profile without a project', async () => {
   const app = await directory();
+  const count = app.calls.length;
   assert.equal(action(app.tree,'Invite to Project').props.disabled,true);
-  for (const [name, id, role] of [['Worker 11',11,'worker'],['Contractor 21',21,'contractor']]) {
-    action(app.tree, `View ${name}'s profile`).props.onPress();
-    const tree = await app.render(); assert.deepEqual({ ...nodes(tree, 'Profile')[0].props.member }, { id, name, role });
-    nodes(tree, 'Profile')[0].props.onClose(); await app.render();
-  }
-  const count = app.calls.length; action(app.tree,'Invite to Project').props.onPress();
+  action(app.tree, "View Construction Company's profile").props.onPress();
+  const tree = await app.render();
+  assert.deepEqual({ ...nodes(tree, 'Profile')[0].props.member }, { id: 21, name: 'Contractor 21', role: 'contractor' });
+  action(tree,'Invite to Project').props.onPress();
   assert.equal(app.attempts(), 1); assert.equal(app.calls.length, count);
 });
 
-test('committed drawer filters use the existing role-specific API and preserve the independent search query', async () => {
-  const app = await directory(); let drawer=await openFilters(app);
-  assert.equal(nodes(app.tree,'Field').length,0);
-  drawer.props.onApply({type:'worker',specialty:'Mason',skills:['Masonry'],minRate:'',maxRate:''}); drawer.props.onClose();let tree=await app.render();
-  assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[11]);
-  assert.equal(app.calls.filter(c=>c[0]==='workers').at(-1)[1].trade,'Mason');
-  assert.deepEqual(Array.from(app.calls.filter(c=>c[0]==='workers').at(-1)[1].skills),['Masonry']);
-  assert.match(nodes(tree,'Button').find(n=>n.props.accessibilityLabel==='Filter workers').props.accessibilityHint,/3 active/);
-  drawer=await openFilters(app);assert.equal(drawer.props.initial.specialty,'Mason');drawer.props.onClear();drawer.props.onClose();tree=await app.render();
-  change(tree,'Search workers and contractors','Construction Company');tree=await app.render();
-  assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[21]);
-  drawer=await openFilters(app);drawer.props.onApply({type:'contractor',specialty:'Residential',skills:['Renovation'],minRate:'',maxRate:''});drawer.props.onClose();tree=await app.render();
-  assert.equal(nodes(tree,'Search')[0].props.value,'Construction Company');assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[21]);
-  assert.ok(app.calls.filter(c=>c[0]==='workers').every(c=>!('specialization'in c[1])));assert.ok(app.calls.filter(c=>c[0]==='contractors').every(c=>!('trade'in c[1])));
+test('homeowner contractor search leaves the worker list available', async () => {
+  const app = await directory({ contractors: async () => [contractor(21), contractor(22, {companyName:'Omiles Contractor Team'})] });
+  assert.equal(nodes(app.tree,'Button').some(button => button.props.accessibilityLabel === 'Filter workers'),false);
+  change(app.tree,'Search contractors','omiles');
+  let tree=await app.render();
+  assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[22,11,12]);
+  change(tree,'Search contractors','Residential');
+  tree=await app.render();
+  assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[11,12]);
+  assert.deepEqual(app.calls.map(call => call[0]), ['workers', 'contractors']);
 });
 
-test('each directory handles failure independently and never presents an API failure as an empty list', async () => {
-  let fail=true; const app=await directory({ workers:async()=>{if(fail)throw Error('Connection unavailable');return [];} });
-  assert.match(text(app.tree).replace(/\s+/g,' '),/Could not load approved workers/); assert.doesNotMatch(text(app.tree),/No approved workers/);
-  assert.deepEqual(nodes(app.tree,'Identity').map(n=>n.props.person.id),[21]);
-  fail=false; action(app.tree,'Retry workers').props.onPress(); const tree=await app.render();
-  assert.match(text(tree).replace(/\s+/g,' '),/No approved workers are available yet/); assert.doesNotMatch(text(tree),/Connection unavailable/);
+test('directory errors can be retried and never look like an empty list', async () => {
+  for (const workersOnly of [false,true]) {
+    let fail=true;
+    const fetch=async()=>{if(fail)throw Error('Connection unavailable');return [];};
+    const app=await directory({ workersOnly, contractors:fetch, workers:fetch });
+    const entity=workersOnly?'workers':'contractors';
+    assert.match(text(app.tree).replace(/\s+/g,' '),new RegExp('Could not load approved '+entity));
+    assert.doesNotMatch(text(app.tree),new RegExp('No approved '+entity));
+    fail=false; action(app.tree,'Retry '+entity).props.onPress(); const tree=await app.render();
+    assert.match(text(tree).replace(/\s+/g,' '),new RegExp('No approved '+entity+' are available yet'));
+  }
 });
 
 test('a stale directory result cannot replace the results of newer filters', async () => {
-  const old=deferred();let count=0;const app=await directory({workers:()=>{if(++count===1)throw Error('Unavailable');if(count===2)return old.promise;return Promise.resolve([worker(13,{minDailyWage:700})]);}});
+  const old=deferred();let count=0;const app=await directory({workersOnly:true,workers:()=>{if(++count===1)throw Error('Unavailable');if(count===2)return old.promise;return Promise.resolve([worker(13,{minDailyWage:700})]);}});
   action(app.tree,'Retry workers').props.onPress();await app.render();const drawer=await openFilters(app);
-  drawer.props.onApply({type:'worker',specialty:'',skills:[],minRate:'600',maxRate:''});drawer.props.onClose();let tree=await app.render();
+  drawer.props.onApply({specialty:'',skills:[],minRate:'600',maxRate:''});drawer.props.onClose();let tree=await app.render();
   old.resolve([worker(99,{minDailyWage:900})]);tree=await app.render();assert.deepEqual(nodes(tree,'Identity').map(n=>n.props.person.id),[13]);
   app.h.unmount();
 });
@@ -152,6 +223,7 @@ async function browser(options={}) {
     };}},
     '@/utils/currency':{},'@/utils/wage':{}, '@/components/ProfilePhoto':{ProfileAvatar:'Avatar'},
     '@/components/homeowner/TeamProfileDetails':defaults('Profile'),
+    '@/components/ContractorTeamDetails':defaults('Team Details'),
     '@/components/homeowner/WorkersDirectory':defaults('Directory'),
     '@/components/homeowner/TeamRecommendations':{...defaults('Recommendations'),RecommendationFacts:'Facts'},
     '@/components/homeowner/ProjectHiringPrompt':{...defaults('ProjectPrompt'),useHiringProjectPrompt:()=>({requireProject:()=>prompts++})},
@@ -164,11 +236,10 @@ async function browser(options={}) {
 test('the existing advanced browser loads unfiltered records before project hydration and exposes public profiles',async()=>{
   const app=await browser({ready:false});
   const shared=await directory({props:nodes(app.tree,'Directory')[0].props});
-  assert.deepEqual(shared.calls.map(c=>c[0]),['workers','contractors']);
-  assert.ok(shared.calls.every(c=>c[1].skills.length===0));
+  assert.deepEqual(shared.calls.map(call => call[0]), ['workers', 'contractors']);
   assert.equal(nodes(shared.tree,'BuildTeamBanner').length,0);
-  const card=nodes(shared.tree,'WorkerCard')[0];assert.equal(card.props.projectId,null);card.props.onView();
-  let tree=await app.render();assert.equal(nodes(tree,'Profile')[0].props.member.id,11);
+  const card=nodes(shared.tree,'ContractorCard')[0];assert.equal(card.props.projectId,null);card.props.onView();
+  let tree=await app.render();assert.equal(nodes(tree,'Profile')[0].props.member.id,21);
   assert.equal(nodes(shared.tree,'ContractorCard')[0].props.contractor.id,21);assert.equal(nodes(shared.tree,'ContractorCard')[0].props.projectId,null);
   nodes(shared.tree,'ContractorCard')[0].props.onNeedsProject();
   assert.equal(app.prompts(),1);
@@ -176,17 +247,17 @@ test('the existing advanced browser loads unfiltered records before project hydr
 });
 
 test('Find Your Team shows only the selected project recommendation snapshot and keeps manual cards independent',async()=>{
-  const match={...worker(11),matchedSkills:['Painting'],reason:'Recorded Painting matches the saved repainting phase.',estimatedDays:7,estimatedWage:3500,budgetFit:true,bestMatch:true};
-  const recommendations={projectId:7,projectTitle:'Approved room repainting',planApproved:true,workers:[match],contractors:[]};
+  const match={...contractor(21),teamRoles:['Engineer','Architect'],reason:'Approved contractor team for this project.'};
+  const recommendations={projectId:7,projectTitle:'Approved room repainting',planApproved:true,workers:[worker(11)],contractors:[match]};
   const app=await browser({key:'7',project:{id:7,title:'Approved room repainting',status:'active',workers:[],contractors:[]},recommendations});
   let tree=app.tree;
   const recommended=nodes(nodes(tree,'Directory')[0].props.header,'Recommendations')[0].props;
-  assert.equal(recommended.data.projectId,7);assert.equal(recommended.data.workers[0].id,11);
-  assert.equal(recommended.renderWorker(match).props.recommendation.reason,match.reason);
-  assert.equal(recommended.renderWorker(match).props.projectId,7);
-  assert.equal(nodes(tree,'Directory')[0].props.workerTitle,'Other Skilled Workers');
-  assert.equal(nodes(tree,'Directory')[0].props.renderWorker(worker(11)).props.recommendation,undefined);
-  recommended.renderWorker(match).props.onView();tree=await app.render();assert.equal(nodes(tree,'Profile')[0].props.member.id,11);
+  assert.equal(recommended.data.projectId,7);assert.equal(recommended.data.contractors[0].id,21);
+  assert.equal(recommended.renderContractor(match).props.recommendation.reason,match.reason);
+  assert.equal(recommended.renderContractor(match).props.projectId,7);
+  assert.equal(nodes(tree,'Directory')[0].props.renderWorker,undefined);
+  assert.equal(nodes(tree,'Directory')[0].props.renderContractor(contractor(21)).props.recommendation,undefined);
+  recommended.renderContractor(match).props.onView();tree=await app.render();assert.equal(nodes(tree,'Profile')[0].props.member.id,21);
   app.context.activeProjectKey='8';tree=await app.render();
   assert.equal(nodes(nodes(tree,'Directory')[0].props.header,'Recommendations')[0].props.data,null);
 });
@@ -195,19 +266,19 @@ test('Find Your Team errors preserve manual browsing and repeated recommended/ma
   const error=await browser({key:'7',project:{id:7,title:'Approved',status:'active',workers:[],contractors:[]},teamError:true});
   assert.equal(nodes(error.tree,'Directory').length,1);
   assert.equal(nodes(nodes(error.tree,'Directory')[0].props.header,'Recommendations')[0].props.failed,true);
-  const match={...worker(11),matchedSkills:['Masonry']};
-  const app=await browser({key:'7',project:{id:7,title:'Approved',status:'active',workers:[],contractors:[]},recommendations:{projectId:7,planApproved:true,workers:[match],contractors:[]}});
-  const a=await app.renderCard(nodes(nodes(app.tree,'Directory')[0].props.header,'Recommendations')[0].props.renderWorker(match));
-  const b=await app.renderCard(nodes(app.tree,'Directory')[0].props.renderWorker(match));
+  const match={...contractor(21),teamRoles:['Engineer']};
+  const app=await browser({key:'7',project:{id:7,title:'Approved',status:'active',workers:[],contractors:[]},recommendations:{projectId:7,planApproved:true,workers:[worker(11)],contractors:[match]}});
+  const a=await app.renderCard(nodes(nodes(app.tree,'Directory')[0].props.header,'Recommendations')[0].props.renderContractor(match));
+  const b=await app.renderCard(nodes(app.tree,'Directory')[0].props.renderContractor(match));
   nodes(a,'AssignButton')[0].props.onPress();nodes(b,'AssignButton')[0].props.onPress();await tick();
-  assert.equal(app.calls.filter(c=>c[0]==='invite-worker').length,1);
-  assert.deepEqual(app.calls.find(c=>c[0]==='invite-worker'),['invite-worker',7,11]);
+  assert.equal(app.calls.filter(c=>c[0]==='invite-contractor').length,1);
+  assert.deepEqual(app.calls.find(c=>c[0]==='invite-contractor'),['invite-contractor',7,21]);
 });
 
 test('the advanced browser enables project actions only for the exact eligible project, never a draft or completed project',async()=>{
   for(const status of ['not_started','completed','active']){
     const app=await browser({key:'7',project:{id:7,title:'Selected project',status,workers:[],contractors:[]}});
-    const card=nodes(app.tree,'Directory')[0].props.renderWorker(worker(11));
+    const card=nodes(app.tree,'Directory')[0].props.renderContractor(contractor(21));
     const active=status==='active';assert.equal(card.props.projectId,active?7:null);
     assert.equal(nodes(app.tree,'Directory')[0].props.showProjectPrompt,!active);
     assert.equal(app.calls.filter(c=>c[0]==='team').length,active?1:0);assert.equal(app.calls.filter(c=>c[0]==='wages').length,active?1:0);
@@ -219,23 +290,21 @@ test('old project responses cannot enable invitations after the selected project
   const old=deferred();const app=await browser({key:'7',dashboard:id=>id===7?old.promise:Promise.resolve({project:{id:8,title:'New',status:'active',workers:[],contractors:[]}})});
   app.context.activeProjectKey='8';let tree=await app.render();
   old.resolve({project:{id:7,title:'Old',status:'active',workers:[],contractors:[]}});tree=await app.render();
-  assert.equal(nodes(tree,'Directory')[0].props.renderWorker(worker(11)).props.projectId,8);
+  assert.equal(nodes(tree,'Directory')[0].props.renderContractor(contractor(21)).props.projectId,8);
   assert.equal(app.calls.some(c=>c[0]==='team'&&c[1]===7),false);
   app.h.unmount();
 });
 
-test('standalone directory retains both invitation APIs, selected project, pending states and profile actions',async()=>{
+test('standalone contractor invitations retain project, pending state and profile actions',async()=>{
   const app=await browser({key:'7',project:{id:7,title:'Current',status:'active',workers:[],contractors:[]}});
-  for(const [role,person]of [['worker',worker(11)],['contractor',contractor(21)]]){
-    const props=nodes(await app.render(),'Directory')[0].props;
-    const card=role==='worker'?props.renderWorker(person):props.renderContractor(person);
-    const rendered=await app.renderCard(card);
-    await nodes(rendered,'AssignButton')[0].props.onPress();
-    assert.deepEqual(app.calls.find(c=>c[0]==='invite-'+role),['invite-'+role,7,person.id]);
-    const next=nodes(await app.render(),'Directory')[0].props;
-    assert.equal((role==='worker'?next.renderWorker(person):next.renderContractor(person)).props.pending,true);
-    card.props.onView();assert.equal(nodes(await app.render(),'Profile')[0].props.member.id,person.id);
-  }
+  const card=nodes(await app.render(),'Directory')[0].props.renderContractor(contractor(21));
+  const rendered=await app.renderCard(card);
+  await nodes(rendered,'AssignButton')[0].props.onPress();
+  assert.deepEqual(app.calls.find(call=>call[0]==='invite-contractor'),['invite-contractor',7,21]);
+  assert.equal(app.calls.some(call=>call[0]==='invite-worker'),false);
+  assert.equal(nodes(await app.render(),'Directory')[0].props.renderContractor(contractor(21)).props.pending,true);
+  card.props.onView();
+  assert.equal(nodes(await app.render(),'Profile')[0].props.member.id,21);
   assert.equal(app.context.activeProjectKey,'7');
 });
 
@@ -245,27 +314,28 @@ test('fresh PandAI directory entries remount local filters without changing proj
   const first=Route();directorySession='second';assert.notEqual(Route().key,first.key);assert.equal(context.activeProjectKey,'7');
 });
 
-test('the reused directory preserves theme surfaces and restores both user types when drawer filters are cleared',async()=>{
+test('the reused directory preserves theme surfaces and restores all skilled workers when drawer filters are cleared',async()=>{
   for(const card of ['#fff','#1c222b']){
-    const app=await directory({theme:{...theme,chrome:{...theme.chrome,card}}});
+    const app=await directory({workersOnly:true,theme:{...theme,chrome:{...theme.chrome,card}}});
     assert.equal(nodes(app.tree,'Button').find(n=>n.props.accessibilityLabel==='Filter workers').props.style.backgroundColor,card);
-    let drawer=await openFilters(app);drawer.props.onApply({type:'worker',specialty:'Mason',skills:[],minRate:'',maxRate:''});drawer.props.onClose();
+    let drawer=await openFilters(app);drawer.props.onApply({specialty:'Mason',skills:[],minRate:'',maxRate:''});drawer.props.onClose();
     assert.deepEqual(nodes(await app.render(),'Identity').map(n=>n.props.person.id),[11]);
     drawer=await openFilters(app);drawer.props.onClear();drawer.props.onClose();
-    assert.deepEqual(nodes(await app.render(),'Identity').map(n=>n.props.person.id),[11,12,21]);
+    assert.deepEqual(nodes(await app.render(),'Identity').map(n=>n.props.person.id),[11,12]);
   }
 });
 
-test('adding project-management sections keeps one loaded directory, existing photos and both unfiltered API requests',async()=>{
+test('adding project-management sections keeps contractor recommendations above worker browsing',async()=>{
   const props={beforeBanner:null,children:null,showProjectPrompt:true};
-  const app=await directory({props,workers:async()=>[worker(11,{photoUrl:'/api/account/photo/11/saved.jpg'})]});
+  const app=await directory({props,contractors:async()=>[contractor(21,{photoUrl:'/api/account/photo/21/saved.jpg'})]});
   assert.equal(nodes(app.tree,'Screen').length,1);assert.deepEqual(app.calls.map(c=>c[0]),['workers','contractors']);
   props.beforeBanner={type:'Overview',props:{children:'Team Overview'}};
-  props.children={type:'Management',props:{children:['Pending Applications','Current Team','Recommended Workers']}};
+  props.children={type:'Management',props:{children:['Pending Applications','Current Team','Recommended Contractors']}};
   props.showProjectPrompt=false;
   const tree=await app.render();
   assert.deepEqual(app.calls.map(c=>c[0]),['workers','contractors'],'project sections do not remount or refetch the directory');
   assert.equal(nodes(tree,'Screen').length,1);assert.equal(nodes(tree,'Overview').length,1);assert.equal(nodes(tree,'Management').length,1);
-  assert.equal(nodes(tree,'Avatar')[0].props.url,'/api/account/photo/11/saved.jpg');
+  assert.equal(nodes(tree,'Avatar')[0].props.url,'/api/account/photo/21/saved.jpg');
   assert.ok(text(tree).indexOf('Explore Contractors')<text(tree).indexOf('Pending Applications'));
+  assert.ok(text(tree).indexOf('Recommended Contractors')<text(tree).indexOf('Explore Skilled Workers'));
 });

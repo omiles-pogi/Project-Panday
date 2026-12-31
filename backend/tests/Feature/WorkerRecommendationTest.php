@@ -70,6 +70,41 @@ class WorkerRecommendationTest extends TestCase
         $this->assertDatabaseHas('worker_skills', ['skill' => 'Tiling']);
     }
 
+    public function test_a_worker_can_finish_setup_with_one_specialty(): void
+    {
+        $worker = $this->worker();
+        Sanctum::actingAs($worker);
+
+        $this->putJson('/api/worker-profile', ['trade' => ' ', 'years_experience' => 0, 'skills' => []])
+            ->assertUnprocessable()->assertJsonValidationErrors('trade');
+        $this->assertDatabaseMissing('worker_profiles', ['user_id' => $worker->id]);
+
+        $this->putJson('/api/worker-profile', ['trade' => 'Electrician', 'years_experience' => 0, 'skills' => []])
+            ->assertOk()->assertJsonPath('trade', 'Electrician')->assertJsonPath('skills', []);
+        $this->assertDatabaseHas('worker_profiles', ['user_id' => $worker->id, 'trade' => 'Electrician']);
+    }
+
+    public function test_primary_and_additional_specialties_are_visible_and_ranked_for_both_hiring_roles(): void
+    {
+        $primary = $this->worker();
+        $primary->workerProfile()->create(['trade' => 'Tile Setter', 'years_experience' => 0]);
+        $secondary = $this->worker();
+        Sanctum::actingAs($secondary);
+        $this->putJson('/api/worker-profile', ['trade' => 'Mason', 'years_experience' => 3, 'skills' => ['Tile Setter', 'Waterproofing Installer']])
+            ->assertOk()->assertJsonCount(2, 'skills');
+        $unmatched = $this->worker();
+        $unmatched->workerProfile()->create(['trade' => 'Carpenter', 'years_experience' => 10]);
+
+        foreach (['homeowner', 'contractor'] as $role) {
+            Sanctum::actingAs(User::factory()->create(['role' => $role, 'approval_status' => 'approved']));
+            $this->getJson('/api/workers?trade=tile%20setter')->assertOk()
+                ->assertJsonPath('0.id', $primary->id)->assertJsonPath('1.id', $secondary->id)->assertJsonPath('2.id', $unmatched->id);
+            $this->getJson('/api/workers?trade=waterproofing%20installer')->assertOk()->assertJsonPath('0.id', $secondary->id);
+            $this->getJson("/api/workers/{$secondary->id}")->assertOk()->assertJsonPath('trade', 'Mason')
+                ->assertJsonPath('skills', ['Tile Setter', 'Waterproofing Installer']);
+        }
+    }
+
     public function test_only_a_worker_role_can_set_a_worker_profile(): void
     {
         Sanctum::actingAs($this->homeowner());

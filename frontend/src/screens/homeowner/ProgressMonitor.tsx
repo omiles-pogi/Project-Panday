@@ -165,7 +165,7 @@ export default function ProgressMonitor() {
         {project.contractors.map(contractor => <View key={`contractor-${contractor.id}`} className="rounded-xl bg-muted p-3" style={{ gap: 4 }}>
           <Text className="text-sm font-semibold text-foreground">{contractor.name}</Text>
           {contractor.companyName && <Text className="text-xs text-muted-foreground">{contractor.companyName}</Text>}
-          <Text className="text-xs text-muted-foreground">Assigned contractor{contractor.specialization ? ` · ${contractor.specialization}` : ""}</Text>
+          <Text className="text-xs text-muted-foreground">Assigned contractor</Text>
         </View>)}
         {project.workers.length > 0 && <TeamActivity key={`site-team-${project.id}`} projectId={project.id} />}
         {!project.workers.length && !project.contractors.length && <Text className="text-xs text-muted-foreground">No team members assigned yet.</Text>}

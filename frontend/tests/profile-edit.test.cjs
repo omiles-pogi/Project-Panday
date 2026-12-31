@@ -57,12 +57,13 @@ function nodes(node, type) {
 const text = (node) => !node ? '' : typeof node !== 'object' ? String(node) : Array.isArray(node) ? node.map(text).join(' ') : text(node.props?.children);
 function deferred() { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; }
 
-function setup(role, { failLoad = false } = {}) {
+function setup(role, { failLoad = false, profileSetup } = {}) {
   const hook = hooks(); const calls = []; let pendingSave = null, failSave = false;
   let user = { id: 14, name: 'Saved Account', role };
   const supplier = { id: 14, name: user.name, email: 'account@example.test', businessName: 'Verified Shop', licenseNumber: 'VERIFIED-LICENSE', approvalStatus: 'approved', memberSince: null, location: 'Saved town', contactNumber: '+63 900', bio: 'Saved bio', listings: { total: 59, active: 0, inStock: 0 } };
   const homeowner = { id: 14, name: user.name, email: 'homeowner@example.test', memberSince: '2026-01-01T00:00:00Z', location: 'Saved town', contactNumber: '+63 900', projects: { total: 5, notStarted: 1, active: 3, completed: 1 } };
-  const publicProfile = { companyName: 'Saved Company', specialization: 'Renovation', trade: 'Mason', yearsExperience: 5, bio: 'Saved bio', minDailyWage: 800, skills: ['Concrete'], averageRating: 4.5, ratingCount: 1 };
+  const publicProfile = { companyName: 'Saved Company', specialization: 'Renovation', trade: 'Mason', yearsExperience: 5, bio: 'Saved bio', minDailyWage: 800, skills: ['Concrete'], averageRating: 4.5, ratingCount: 1,
+    completedProjectCount: 2, ratings: [{ raterName: 'Homeowner', score: 5, comment: 'Great work', createdAt: '2026-12-18' }] };
   const controls = load('src/components/ProfileEditControls.tsx', { 'react/jsx-runtime': runtime, 'react-native': native, '@expo/vector-icons': { Ionicons: 'Icon' }, '@/components/ui': ui });
   const form = load('src/hooks/useProfileEdit.ts', { react: hook.react });
   const fetch = async () => { if (failLoad) throw new Error('Profile unavailable'); return role === 'supplier' ? supplier : role === 'homeowner' ? homeowner : publicProfile; };
@@ -72,7 +73,7 @@ function setup(role, { failLoad = false } = {}) {
     if (failSave) throw new Error('Validation failed');
     return role === 'homeowner' ? { ...homeowner, location: input.location, contactNumber: input.contact_number }
       : role === 'supplier' ? { ...supplier, location: input.location, contactNumber: input.contact_number, bio: input.bio }
-      : { ...input, skills: input.skills.map((skill) => ({ skill: skill.trim() })), bio: input.bio?.trim() ?? null };
+      : { ...input, skills: input.skills?.map((skill) => ({ skill: skill.trim() })), bio: input.bio?.trim() ?? null };
   };
   const mocks = {
     '@/components/ProfilePhoto': { __esModule: true, default: 'ProfilePhoto' },
@@ -80,6 +81,8 @@ function setup(role, { failLoad = false } = {}) {
     react: hook.react, 'react/jsx-runtime': runtime, 'react-native': native, '@expo/vector-icons': { Ionicons: 'Icon' },
     '@/components/ui': ui, '@/components/NameCard': { __esModule: true, default: 'NameCard' },
     '@/components/ProfileEditControls': controls, '@/hooks/useProfileEdit': form,
+    '@/components/ContractorTeamDetails': load('src/components/ContractorTeamDetails.tsx', { 'react/jsx-runtime': runtime, 'react-native': native }),
+    '@/types/contractor': load('src/types/contractor.ts', {}),
     '@/context/AuthContext': { useAuth: () => ({ user }) },
     '@/services/api/supplierProfile': { fetchMySupplierProfile: fetch, updateMySupplierProfile: update },
     '@/services/api/homeownerProfile': { fetchMyHomeownerProfile: fetch, updateMyHomeownerProfile: update },
@@ -88,7 +91,7 @@ function setup(role, { failLoad = false } = {}) {
   };
   const file = role === 'worker' ? 'src/screens/worker/Skills.tsx' : `src/screens/${role}/Profile.tsx`;
   const { default: Screen } = load(file, mocks);
-  const render = () => hook.render(() => Screen());
+  const render = () => hook.render(() => Screen({ setup: profileSetup }));
   const field = (tree, label) => nodes(tree, 'Field').find((n) => n.props.label === label);
   const button = (tree, label) => nodes(tree, 'Pressable').find((n) => text(n).trim() === (role === 'homeowner' && label === 'Save' ? 'Save Changes' : label));
   const card = (tree) => nodes(tree, 'Card').find((n) => n.props.title === (role === 'supplier' ? 'Shop details' : role === 'homeowner' ? 'Your details' : 'Profile details'));
@@ -99,8 +102,38 @@ function setup(role, { failLoad = false } = {}) {
   };
 }
 
+test('contractor team roles and availability save without submitting skills or specialization', async () => {
+  const app = setup('contractor');
+  let tree = await app.render();
+  assert.ok(nodes(tree, 'Text').some(node => text(node).trim() === 'Team details unavailable'));
+  assert.match(text(tree), /Completed projects in Panday:\s+2/);
+  assert.match(text(tree), /Great work/);
+  assert.match(text(tree), /Confirm availability/);
+  assert.doesNotMatch(text(tree), /Services \/ Skills|Concrete|Renovation/);
+  app.edit(tree);
+  tree = await app.render();
+  const pick = (role) => nodes(tree, 'Pressable').find(node => node.props.accessibilityRole === 'checkbox' && text(node).trim() === role);
+  pick('Engineer').props.onPress();
+  tree = await app.render();
+  pick('Architect').props.onPress();
+  tree = await app.render();
+  nodes(tree, 'Pressable').find(node => node.props.accessibilityRole === 'radio' && text(node).trim() === 'Accepting projects').props.onPress();
+  tree = await app.render();
+  await app.button(tree, 'Save').props.onPress();
+  tree = await app.render();
+  assert.deepEqual(app.calls[0].team_roles, ['Engineer', 'Architect']);
+  assert.equal(app.calls[0].availability_status, 'accepting_projects');
+  assert.equal('skills' in app.calls[0], false);
+  assert.equal('specialization' in app.calls[0], false);
+  assert.equal(app.field(tree, 'Specialization'), undefined);
+  assert.ok(nodes(tree, 'Text').some(node => text(node).trim() === 'Engineer, Architect'));
+  assert.match(text(tree), /Accepting projects/);
+  assert.equal(nodes(tree, 'Pressable').some(node => node.props.accessibilityRole === 'checkbox'), false);
+  app.hook.unmount();
+});
+
 for (const role of ['supplier', 'worker', 'contractor', 'homeowner']) {
-  const primary = role === 'supplier' || role === 'homeowner' ? 'Location' : role === 'worker' ? 'Trade' : 'Specialization';
+  const primary = role === 'supplier' || role === 'homeowner' ? 'Location' : role === 'worker' ? 'Work Specialty' : 'Company name (optional)';
   test(`${role}: saved fields are locked until Edit, including name-card opt-in and skills`, async () => {
     const a = setup(role); const tree = await a.render();
     assert.equal(nodes(tree, 'ProfilePhoto').length, 1);
@@ -127,14 +160,16 @@ for (const role of ['supplier', 'worker', 'contractor', 'homeowner']) {
     const a = setup(role); let tree = await a.render(); const original = nodes(tree, 'Field').map((n) => n.props.value);
     a.edit(tree); tree = await a.render(); assert.ok(nodes(tree, 'Field').every((n) => n.props.editable));
     a.field(tree, primary).props.onChangeText('Changed');
-    if (role === 'worker' || role === 'contractor') {
+    if (role === 'worker') {
       const chip = nodes(tree, 'Pressable').find((n) => n.key === 'Concrete'); chip.props.onPress();
       const inline = a.field(tree, ''); inline.props.onChangeText('Unsaved skill');
     }
+    if (role === 'contractor') nodes(tree, 'Pressable').find(node => node.props.accessibilityRole === 'radio' && text(node).trim() === 'Unavailable').props.onPress();
     tree = await a.render(); a.button(tree, 'Cancel').props.onPress(); tree = await a.render();
     assert.deepEqual(nodes(tree, 'Field').map((n) => n.props.value), original);
     assert.ok(nodes(tree, 'Field').every((n) => !n.props.editable)); assert.equal(a.calls.length, 0);
-    if (role === 'worker' || role === 'contractor') assert.ok(nodes(tree, 'Pressable').some((n) => n.key === 'Concrete'));
+    if (role === 'worker') assert.ok(nodes(tree, 'Pressable').some((n) => n.key === 'Concrete'));
+    if (role === 'contractor') assert.match(text(tree), /Confirm availability/);
     a.hook.unmount();
   });
   test(`${role}: confirmed Save locks fields and establishes the baseline for the next Cancel`, async () => {
@@ -142,7 +177,9 @@ for (const role of ['supplier', 'worker', 'contractor', 'homeowner']) {
     a.field(tree, primary).props.onChangeText('  Confirmed value  '); tree = await a.render();
     await a.button(tree, 'Save').props.onPress(); tree = await a.render();
     assert.equal(a.calls.length, 1); assert.equal(a.field(tree, primary).props.value, 'Confirmed value');
-    assert.ok(nodes(tree, 'Field').every((n) => !n.props.editable)); assert.match(text(tree), /Saved/);
+    assert.ok(nodes(tree, 'Field').every((n) => !n.props.editable));
+    if (role === 'contractor') assert.ok(nodes(tree, 'Badge').some((node) => node.props.label === 'Saved'));
+    else assert.match(text(tree), /Saved/);
     a.edit(tree); tree = await a.render(); a.field(tree, primary).props.onChangeText('Discard this'); tree = await a.render();
     a.button(tree, 'Cancel').props.onPress(); tree = await a.render(); assert.equal(a.field(tree, primary).props.value, 'Confirmed value');
     assert.equal(a.calls.length, 1); a.hook.unmount();
@@ -179,13 +216,13 @@ for (const role of ['worker', 'contractor']) {
     const a = setup(role); let tree = await a.render(); a.edit(tree); tree = await a.render();
     a.field(tree, 'Years of experience').props.onChangeText('a12b'); tree = await a.render();
     assert.equal(a.field(tree, 'Years of experience').props.value, '12');
-    const primary = role === 'worker' ? 'Trade' : 'Specialization'; a.field(tree, primary).props.onChangeText(''); tree = await a.render();
+    const required = role === 'worker' ? 'Work Specialty' : 'Years of experience'; a.field(tree, required).props.onChangeText(''); tree = await a.render();
     assert.equal(a.button(tree, 'Save').props.disabled, true); await a.button(tree, 'Save').props.onPress(); assert.equal(a.calls.length, 0);
     a.hook.unmount();
   });
   test(`${role}: saving a name does not reload or discard the open profile draft`, async () => {
     const a = setup(role); let tree = await a.render(); a.edit(tree); tree = await a.render();
-    const label = role === 'worker' ? 'Trade' : 'Specialization'; a.field(tree, label).props.onChangeText('Draft stays');
+    const label = role === 'worker' ? 'Work Specialty' : 'Company name (optional)'; a.field(tree, label).props.onChangeText('Draft stays');
     a.rename(); tree = await a.render(); assert.equal(a.field(tree, label).props.value, 'Draft stays'); assert.equal(a.field(tree, label).props.editable, true); a.hook.unmount();
   });
 }
@@ -203,6 +240,97 @@ test('worker: optional minimum wage can still be cleared explicitly', async () =
   a.field(tree, 'Minimum daily wage (₱, optional)').props.onChangeText(''); tree = await a.render();
   await a.button(tree, 'Save').props.onPress(); tree = await a.render(); assert.equal(a.calls[0].min_daily_wage, null);
   assert.equal(a.field(tree, 'Minimum daily wage (₱, optional)').props.value, ''); a.hook.unmount();
+});
+
+test('worker setup starts in edit mode and continues only after a primary specialty saves', async () => {
+  let completed = 0;
+  const a = setup('worker', { failLoad: true, profileSetup: {
+    profile: { trade: null, yearsExperience: null, bio: null, minDailyWage: null, skills: [], averageRating: null, ratingCount: 0 },
+    onComplete() { completed++; },
+  } });
+  let tree = await a.render();
+  assert.equal(a.button(tree, 'Save and continue').props.disabled, true);
+  a.button(tree, 'Browse work specialties').props.onPress();
+  tree = await a.render();
+  a.field(tree, 'Work Specialty').props.onChangeText('elec');
+  tree = await a.render();
+  assert.equal(a.button(tree, 'Mason'), undefined);
+  a.button(tree, 'Electrician').props.onPress();
+  tree = await a.render();
+  a.field(tree, 'Years of experience').props.onChangeText('0');
+  tree = await a.render();
+  a.failSave(true);
+  await a.button(tree, 'Save and continue').props.onPress();
+  assert.equal(completed, 0);
+  tree = await a.render();
+  a.failSave(false);
+  await a.button(tree, 'Save and continue').props.onPress();
+  await a.render();
+  assert.equal(completed, 1);
+  assert.equal(a.calls.at(-1).trade, 'Electrician');
+  assert.deepEqual(a.calls.at(-1).skills, []);
+  a.hook.unmount();
+});
+
+test('worker can keep saved skills, select several specialties, and specify a custom specialty', async () => {
+  const a = setup('worker');
+  a.edit(await a.render());
+  let tree = await a.render();
+  for (const specialty of ['Tile Setter', 'Welder']) {
+    a.button(tree, 'Browse additional specialties').props.onPress();
+    tree = await a.render();
+    a.button(tree, specialty).props.onPress();
+    tree = await a.render();
+  }
+  a.button(tree, 'Browse work specialties').props.onPress();
+  tree = await a.render();
+  a.button(tree, 'Other (Specify)').props.onPress();
+  tree = await a.render();
+  assert.equal(a.button(tree, 'Save').props.disabled, true);
+  a.field(tree, 'Work Specialty').props.onChangeText('Waterproofing Installer');
+  tree = await a.render();
+  await a.button(tree, 'Save').props.onPress();
+  assert.equal(a.calls[0].trade, 'Waterproofing Installer');
+  assert.deepEqual(a.calls[0].skills, ['Concrete', 'Tile Setter', 'Welder']);
+  a.hook.unmount();
+});
+
+test('worker layout gates incomplete profiles, retries failed reads, and opens saved profiles directly', async () => {
+  for (const savedTrade of [null, 'Legacy specialty']) {
+    const h = hooks();
+    const { load: loadLayout, nodes: layoutNodes, defaults } = require('./helpers/account-harness.cjs');
+    const calls = [];
+    const profile = { trade: savedTrade, skills: [] };
+    const { default: Layout } = loadLayout('src/app/(app)/worker/_layout.tsx', {
+      react: h.react, 'react/jsx-runtime': runtime, 'react-native': native,
+      '@/components/ui': ui, '@/components/RoleDrawer': defaults('RoleDrawer'),
+      '@/components/WorkerFloatingTabBar': defaults('WorkerFooter'), '@/screens/worker/Skills': defaults('WorkerSkills'),
+      '@/context/AuthContext': { useAuth: () => ({ user: { id: 14, role: 'worker' } }) },
+      '@/services/api/workers': { fetchWorkerProfile: async (id, signal) => {
+        calls.push({ id, signal });
+        if (calls.length === 1) throw new Error('Offline');
+        return profile;
+      } },
+    }, { AbortController, setTimeout: () => 1, clearTimeout() {} });
+    const boundary = Layout();
+    assert.equal(boundary.key, 14);
+    const render = () => h.render(() => boundary.type(boundary.props));
+    let tree = await render();
+    assert.match(text(tree), /Could not load your worker profile/);
+    assert.equal(layoutNodes(tree, 'WorkerSkills').length, 0);
+    layoutNodes(tree, 'SubmitButton')[0].props.onPress();
+    tree = await render();
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].signal.aborted, true);
+    if (!savedTrade) {
+      const setup = layoutNodes(tree, 'WorkerSkills')[0].props.setup;
+      assert.equal(setup.profile, profile);
+      setup.onComplete();
+      tree = await render();
+    }
+    assert.equal(tree.type, 'RoleDrawer');
+    h.unmount();
+  }
 });
 
 function nameCard(requireEdit, saveLabel) {

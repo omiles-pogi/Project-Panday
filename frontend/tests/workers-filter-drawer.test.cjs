@@ -3,19 +3,19 @@ const assert = require('node:assert/strict');
 const { load, hooks, nodes, text, runtime, theme } = require('./helpers/account-harness.cjs');
 const model = load('src/utils/workersFilters.ts', {});
 const worker = { id: 11, name: 'Recorded Mason', trade: 'Mason', skills: ['Masonry','Concrete'], minDailyWage: 750, averageRating: null, ratingCount: 0, matchedSkillCount: 0 };
-const contractor = { id: 21, name: 'Recorded Contractor', companyName: 'Construction Team', specialization: 'Residential', skills: ['Project Management'], averageRating: null, ratingCount: 0 };
 
 test('directory options come only from returned records and selected skills use case-insensitive exact matches', () => {
   const options=model.workerFilterOptions([worker,{...worker,trade:'mason',skills:['Masonry','Tiling']}]);
-  assert.equal(options.specialties.length,1);assert.deepEqual(Array.from(options.skills),['Concrete','Masonry','Tiling']);
+  assert.deepEqual(Array.from(options.specialties), ['Concrete','mason','Masonry','Tiling']);
+  assert.deepEqual(Array.from(options.skills),['Concrete','Masonry','Tiling']);
   const filters={...model.emptyWorkerFilters(),specialty:'Mason',skills:['masonry','concrete']};
   assert.equal(model.matchesWorkerFilters(worker,'recorded',filters),true);
   assert.equal(model.matchesWorkerFilters(worker,'', {...filters,skills:['Mason']}),false);
-  assert.equal(model.matchesWorkerFilters(contractor,'',filters),false);
-  assert.equal(model.matchesWorkerFilters(contractor,'construction',null),true);
+  assert.equal(model.matchesWorkerFilters(worker,'', {...filters,specialty:'CONCRETE'}),true);
+  assert.equal(model.matchesWorkerFilters(worker,'', {...filters,specialty:'Roofer'}),false);
 });
 
-test('positive daily-rate bounds never fabricate missing rates or compare contractor project quotes',()=>{
+test('positive daily-rate bounds keep missing asking rates unknown',()=>{
   for(const changes of [{minRate:'-1'},{minRate:'0'},{maxRate:'NaN'},{minRate:'10.001'},{maxRate:'1e3'},{minRate:'900',maxRate:'700'}])assert.ok(model.validateWorkerFilters({...model.emptyWorkerFilters(),...changes}));
   for(const changes of [{},{minRate:'.50'},{maxRate:'750.50'},{minRate:'700',maxRate:'800'}])assert.equal(model.validateWorkerFilters({...model.emptyWorkerFilters(),...changes}),null);
   const range={...model.emptyWorkerFilters(),minRate:'700',maxRate:'800'};
@@ -23,15 +23,14 @@ test('positive daily-rate bounds never fabricate missing rates or compare contra
   assert.equal(model.matchesWorkerFilters({...worker,minDailyWage:null},'',range),false);
   assert.equal(model.matchesWorkerFilters({...worker,minDailyWage:null},'',null),true);
   assert.equal(model.matchesWorkerFilters({...worker,minDailyWage:900},'',range),false);
-  const normalized=model.normalizeWorkerFilters({...range,type:'contractor'});assert.equal(normalized.minRate,'');assert.equal(normalized.maxRate,'');
+  const normalized=model.normalizeWorkerFilters({...range,minRate:' 700 '});assert.equal(normalized.minRate,'700');assert.equal(normalized.maxRate,'800');
 });
 
 test('filter API arguments never send incompatible trade/specialization, budget or availability fields',()=>{
   const filters={...model.emptyWorkerFilters(),specialty:'Mason',skills:['Masonry'],minRate:'700'};
-  assert.deepEqual({...model.workerFilterQuery('worker',filters),skills:[...model.workerFilterQuery('worker',filters).skills]},{trade:'Mason',skills:['Masonry']});
-  const other=model.workerFilterQuery('contractor',filters);assert.equal(other.specialization,undefined);assert.equal(other.skills.length,0);
-  assert.equal('minRate'in model.workerFilterQuery('worker',filters),false);assert.equal('availability'in filters,false);
-  assert.equal(model.workerFilterCount(null),0);assert.equal(model.workerFilterCount(filters),4);
+  assert.deepEqual({...model.workerFilterQuery(filters),skills:[...model.workerFilterQuery(filters).skills]},{trade:'Mason',skills:['Masonry']});
+  assert.equal('minRate'in model.workerFilterQuery(filters),false);assert.equal('availability'in filters,false);
+  assert.equal(model.workerFilterCount(null),0);assert.equal(model.workerFilterCount(filters),3);
 });
 
 async function drawer(options={}) {
@@ -49,13 +48,24 @@ async function drawer(options={}) {
   }).default;
   let root,panel;
   const render=async()=>{
-    current=rootHooks;root=await rootHooks.render(()=>View({initial:options.initial??null,workers:[worker],contractors:[contractor],loading:!!options.loading,workerError:null,contractorError:null,onRetry(){},onApply:value=>applied.push(value),onClear:()=>cleared++,onClose:()=>closed++}));
+    current=rootHooks;root=await rootHooks.render(()=>View({initial:options.initial??null,workers:[worker],loading:!!options.loading,workerError:null,onRetry(){},onApply:value=>applied.push(value),onClear:()=>cleared++,onClose:()=>closed++}));
     const node=nodes(root,'DrawerPanel')[0];current=panelHooks;panel=await panelHooks.render(()=>node.type(node.props));return panel;
   };
   await render();
   return{render,root:()=>root,panel:()=>panel,animations,applied,closed:()=>closed,cleared:()=>cleared};
 }
 const button=(tree,label)=>nodes(tree,'Button').find(n=>n.props.accessibilityLabel===label||text(n).trim()===label);
+
+test('contractors can filter workers by specialty without switching to a contractor list',async()=>{
+  const app=await drawer();
+  const tree=app.panel();
+  assert.equal(button(tree,'Contractor'),undefined);
+  const picker=nodes(tree,'SpecialtyPicker')[0];
+  assert.ok(picker.props.options.includes('Concrete'));
+  picker.props.onChange('Concrete');
+  button(await app.render(),'Apply worker filters').props.onPress();
+  assert.equal(app.applied[0].specialty,'Concrete');
+});
 
 test('drawer slides from the right and X, backdrop and Android Back close without applying or navigation',async()=>{
   for(const action of ['X','backdrop','back']){
@@ -69,16 +79,14 @@ test('drawer slides from the right and X, backdrop and Android Back close withou
   }
 });
 
-test('draft edits do not apply until submission; type switching drops incompatible selections',async()=>{
+test('draft worker filter edits do not apply until submission',async()=>{
   const initial={...model.emptyWorkerFilters(),specialty:'Mason',skills:['Masonry']};const app=await drawer({initial});let tree=app.panel();
   assert.equal(button(tree,'Skill: Masonry').props.accessibilityState.checked,true);
   button(tree,'Skill: Concrete').props.onPress();tree=await app.render();assert.equal(app.applied.length,0);assert.deepEqual(initial.skills,['Masonry']);
-  const picker=nodes(tree,'SpecialtyPicker')[0];assert.deepEqual(Array.from(picker.props.options),['Mason']);
-  button(tree,'Contractor').props.onPress();tree=await app.render();assert.equal(nodes(tree,'SpecialtyPicker')[0].props.label,'Contractor Specialization');
-  assert.equal(nodes(tree,'Input').length,0);assert.match(text(tree),/project-specific/);
-  button(tree,'Service: Project Management').props.onPress();tree=await app.render();
+  const picker=nodes(tree,'SpecialtyPicker')[0];assert.deepEqual(Array.from(picker.props.options),['Concrete','Mason','Masonry']);
+  assert.equal(button(tree,'Contractor'),undefined);
   button(tree,'Apply worker filters').props.onPress();button(tree,'Apply worker filters').props.onPress();
-  assert.equal(app.applied.length,1);assert.equal(app.applied[0].type,'contractor');assert.deepEqual(Array.from(app.applied[0].skills),['Project Management']);assert.equal(app.applied[0].specialty,'');assert.equal(app.closed(),1);
+  assert.equal(app.applied.length,1);assert.deepEqual(Array.from(app.applied[0].skills),['Masonry','Concrete']);assert.equal(app.applied[0].specialty,'Mason');assert.equal(app.closed(),1);
 });
 
 test('invalid rates stay in the open drawer, safe multi-selection commits once and unsupported availability stays disabled',async()=>{

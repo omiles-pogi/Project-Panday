@@ -112,7 +112,6 @@ export default function HistoryDetails() {
         {project.contractors.map((member) => <View key={`contractor-${member.id}`} style={{ gap: 3 }}>
           <HistoryRow label="Contractor" value={member.name} />
           {member.companyName && <Text className="text-xs text-secondary-foreground">{member.companyName}</Text>}
-          {member.specialization && <Text className="text-xs text-secondary-foreground">{member.specialization}</Text>}
         </View>)}
         {project.workers.map((member) => <HistoryRow key={`worker-${member.id}`} label={member.trade || "Skilled worker"} value={member.name} />)}
         {project.contractors.length + project.workers.length === 0 && <Text className="text-sm text-secondary-foreground">No team members recorded.</Text>}

@@ -42,7 +42,7 @@ class ProjectRatingService
                 'userId' => $contractor->id,
                 'role' => 'contractor',
                 'name' => $contractor->contractorProfile?->company_name ?: $contractor->name,
-                'subtitle' => $contractor->contractorProfile?->specialization ?: 'Contractor',
+                'subtitle' => $contractor->contractorProfile?->company_name ?: 'Contractor',
                 'rated' => $rating !== null,
                 'score' => $rating?->score,
                 'comment' => $rating?->comment,

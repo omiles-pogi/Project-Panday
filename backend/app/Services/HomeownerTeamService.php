@@ -20,7 +20,7 @@ class HomeownerTeamService
             'id', 'name', 'photoUrl', 'trade', 'skills', 'averageRating', 'ratingCount', 'minDailyWage',
         ]) + ['role' => 'worker', 'status' => 'Assigned'])->concat(
             $project->contractors->map(fn (User $contractor) => Arr::only($this->contractors->profile($contractor), [
-                'id', 'name', 'photoUrl', 'specialization', 'companyName', 'skills', 'averageRating', 'ratingCount',
+                'id', 'name', 'photoUrl', 'companyName', 'teamRoles', 'skills', 'averageRating', 'ratingCount',
             ]) + ['role' => 'contractor', 'status' => 'Assigned'])
         )->values();
         $workerRequests = $project->workerRequests()->where('status', 'pending')->get(['worker_id', 'initiated_by']);

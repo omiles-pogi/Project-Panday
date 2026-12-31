@@ -17,11 +17,11 @@ export function useProfileEdit<T>(initial: T) {
     return () => { mounted.current = false; };
   }, []);
 
-  const load = useCallback((value: T) => {
+  const load = useCallback((value: T, startEditing = false) => {
     setBaseline(value);
     setDraft(value);
     setReady(true);
-    setEditing(false);
+    setEditing(startEditing);
   }, []);
 
   const begin = () => {

@@ -165,8 +165,7 @@ export default function AvailableProjects() {
 
       {projects !== null && projects.length === 0 && (
         <Text className="text-sm text-center text-muted-foreground py-10">
-          No other active projects right now. Check back later, or wait for a homeowner to add you to one from
-          Find Your Team.
+          No other active projects right now. Check back later, or wait for a contractor to invite you.
         </Text>
       )}
 

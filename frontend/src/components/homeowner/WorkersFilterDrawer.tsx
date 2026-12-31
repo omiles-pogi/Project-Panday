@@ -5,9 +5,11 @@ import { Ionicons } from "@expo/vector-icons";
 import { useTheme } from "@/context/ThemeContext";
 import KeyboardView from "@/components/KeyboardView";
 import KeyboardAwareScrollView from "@/components/KeyboardAwareScrollView";
-import { emptyWorkerFilters, normalizeWorkerFilters, validateWorkerFilters, workerFilterOptions, type DirectoryPerson, type WorkerFilters } from "@/utils/workersFilters";
+import { emptyWorkerFilters, normalizeWorkerFilters, validateWorkerFilters, workerFilterOptions, type WorkerFilters } from "@/utils/workersFilters";
 
-function SpecialtyPicker({ label, options, value, onChange }: { label: string; options: string[]; value: string; onChange: (value: string) => void }) {
+import type { WorkerSearchResult } from "@/types/worker";
+
+function SpecialtyPicker({ label, placeholder, options, value, onChange }: { label: string; placeholder: string; options: string[]; value: string; onChange: (value: string) => void }) {
   const { chrome, mode } = useTheme();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -15,7 +17,7 @@ function SpecialtyPicker({ label, options, value, onChange }: { label: string; o
     <Text style={{ color: chrome.foreground, fontWeight: "700", fontSize: 13 }}>{label}</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={`Select ${label.toLowerCase()}`} accessibilityState={{ expanded: open }} aria-expanded={open} onPress={() => setOpen(value => !value)}
       style={{ minHeight: 44, borderWidth: 1, borderColor: chrome.border, borderRadius: 12, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8, backgroundColor: chrome.muted }}>
-      <Text style={{ color: chrome.foreground, flex: 1, fontSize: 13 }}>{value || (label === "Trade" ? "All trades" : "All specializations")}</Text><Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={chrome.secondaryForeground} />
+      <Text style={{ color: chrome.foreground, flex: 1, fontSize: 13 }}>{value || placeholder}</Text><Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color={chrome.secondaryForeground} />
     </Pressable>
     {open && <View style={{ gap: 4, padding: 8, borderWidth: 1, borderColor: chrome.border, borderRadius: 12 }}>
       <TextInput accessibilityLabel={`Search ${label.toLowerCase()}`} placeholder="Search options..." placeholderTextColor={chrome.secondaryForeground} value={query} onChangeText={setQuery}
@@ -29,8 +31,8 @@ function SpecialtyPicker({ label, options, value, onChange }: { label: string; o
 }
 
 interface DrawerProps {
-  initial: WorkerFilters | null; workers: DirectoryPerson[]; contractors: DirectoryPerson[]; loading: boolean;
-  workerError: string | null; contractorError: string | null; onRetry: (type: WorkerFilters["type"]) => void;
+  initial: WorkerFilters | null; workers: WorkerSearchResult[]; loading: boolean;
+  workerError: string | null; onRetry: () => void;
   onApply: (filters: WorkerFilters) => void; onClear: () => void; onClose: () => void;
 }
 
@@ -66,19 +68,18 @@ export default function WorkersFilterDrawer(props: DrawerProps) {
   </Modal>;
 }
 
-function DrawerPanel({ initial, workers, contractors, loading, workerError, contractorError, onRetry, onApply, onClear, onClose }: DrawerProps) {
+function DrawerPanel({ initial, workers, loading, workerError, onRetry, onApply, onClear, onClose }: DrawerProps) {
   const { chrome, mode } = useTheme();
   const insets = useSafeAreaInsets();
   // This component mounts for each opening: Cancel/X/backdrop/Back discard drafts.
   const [draft, setDraft] = useState<WorkerFilters>(() => ({ ...(initial ?? emptyWorkerFilters()), skills: [...(initial?.skills ?? [])] }));
   const [error, setError] = useState<string | null>(null);
   const submitted = useRef(false);
-  const options = workerFilterOptions(draft.type === "worker" ? workers : contractors);
-  const sourceError = draft.type === "worker" ? workerError : contractorError;
+  const options = workerFilterOptions(workers);
   const toggleSkill = (skill: string) => {
     setError(null);
     if (draft.skills.includes(skill)) setDraft(value => ({ ...value, skills: value.skills.filter(value => value !== skill) }));
-    else if (draft.skills.length >= 20) setError("Choose up to 20 skills or services.");
+    else if (draft.skills.length >= 20) setError("Choose up to 20 skills.");
     else setDraft(value => ({ ...value, skills: [...value.skills, skill] }));
   };
   const apply = () => {
@@ -94,22 +95,15 @@ function DrawerPanel({ initial, workers, contractors, loading, workerError, cont
       <Pressable accessibilityRole="button" accessibilityLabel="Close filters" onPress={onClose} style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", borderRadius: 22, backgroundColor: chrome.muted }}><Ionicons name="close" size={21} color={chrome.foreground} /></Pressable>
     </View>
     <KeyboardAwareScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, gap: 20 }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-      <View style={{ gap: 9 }}><Text style={sectionStyle}>Worker Type</Text>
-        <View accessibilityRole="radiogroup" style={{ flexDirection: "row", gap: 8 }}>
-          {(["worker", "contractor"] as const).map(type => <Pressable key={type} accessibilityRole="radio" accessibilityLabel={type === "worker" ? "Skilled Worker" : "Contractor"} accessibilityState={{ checked: draft.type === type }} aria-checked={draft.type === type}
-            onPress={() => { setDraft(emptyWorkerFilters(type)); setError(null); }} style={{ flex: 1, minHeight: 44, padding: 9, alignItems: "center", justifyContent: "center", borderRadius: 12, borderWidth: 1, borderColor: draft.type === type ? "#f59e0b" : chrome.border, backgroundColor: draft.type === type ? "#f59e0b" : chrome.card }}>
-            <Text style={{ color: draft.type === type ? "#11141c" : chrome.foreground, fontWeight: "700", fontSize: 12, textAlign: "center" }}>{type === "worker" ? "Skilled Worker" : "Contractor"}</Text>
-          </Pressable>)}
-        </View>
-      </View>
-      {sourceError && <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: "#ef4444", fontSize: 12 }}>Filter options could not be refreshed. {sourceError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry filter options" onPress={() => onRetry(draft.type)} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: chrome.foreground }}>Retry options</Text></Pressable></View>}
-      <SpecialtyPicker key={draft.type} label={draft.type === "worker" ? "Trade" : "Contractor Specialization"} options={options.specialties} value={draft.specialty} onChange={specialty => setDraft(value => ({ ...value, specialty }))} />
-      <View style={{ gap: 9 }}><Text style={sectionStyle}>Skills / Services</Text>
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{options.skills.map(skill => <Pressable key={skill} accessibilityRole="checkbox" accessibilityLabel={`${draft.type === "worker" ? "Skill" : "Service"}: ${skill}`} accessibilityState={{ checked: draft.skills.includes(skill) }} aria-checked={draft.skills.includes(skill)} onPress={() => toggleSkill(skill)}
+      {workerError && <View style={{ gap: 8 }}><Text accessibilityRole="alert" style={{ color: "#ef4444", fontSize: 12 }}>Filter options could not be refreshed. {workerError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry filter options" onPress={onRetry} style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: chrome.foreground }}>Retry options</Text></Pressable></View>}
+      <SpecialtyPicker label="Work Specialty" placeholder="All specialties" options={options.specialties}
+        value={draft.specialty} onChange={specialty => setDraft(value => ({ ...value, specialty }))} />
+      <View style={{ gap: 9 }}><Text style={sectionStyle}>Skills</Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>{options.skills.map(skill => <Pressable key={skill} accessibilityRole="checkbox" accessibilityLabel={`Skill: ${skill}`} accessibilityState={{ checked: draft.skills.includes(skill) }} aria-checked={draft.skills.includes(skill)} onPress={() => toggleSkill(skill)}
           style={{ minHeight: 44, maxWidth: "100%", paddingVertical: 9, paddingHorizontal: 12, justifyContent: "center", borderRadius: 22, borderWidth: 1, borderColor: draft.skills.includes(skill) ? "#f59e0b" : chrome.border, backgroundColor: draft.skills.includes(skill) ? "#f59e0b" : chrome.muted }}>
           <Text style={{ color: draft.skills.includes(skill) ? "#11141c" : chrome.foreground, fontSize: 12, flexShrink: 1 }}>{skill}</Text>
         </Pressable>)}</View>
-        {!options.skills.length && <Text style={{ color: chrome.secondaryForeground, fontSize: 12 }}>No registered {draft.type === "worker" ? "skills" : "services"} are available yet.</Text>}
+        {!options.skills.length && <Text style={{ color: chrome.secondaryForeground, fontSize: 12 }}>No registered skills are available yet.</Text>}
       </View>
       <View style={{ gap: 9 }}><Text style={sectionStyle}>Availability</Text>
         <View style={{ flexDirection: "row", gap: 8 }}>
@@ -118,7 +112,6 @@ function DrawerPanel({ initial, workers, contractors, loading, workerError, cont
         </View><Text style={{ color: chrome.secondaryForeground, fontSize: 11, lineHeight: 16 }}>Availability is not recorded in the current directory.</Text>
       </View>
       <View style={{ gap: 9 }}><Text style={sectionStyle}>Rate Range / Budget</Text>
-        {draft.type === "worker" ? <>
           <Text style={{ color: chrome.secondaryForeground, fontSize: 11, lineHeight: 16 }}>Worker asking rate (₱/day). Unknown rates are excluded only when a range is set.</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>{(["minRate", "maxRate"] as const).map(field => <View key={field} style={{ flex: 1, flexBasis: 100, minWidth: 100, gap: 6 }}>
             <Text style={{ color: chrome.secondaryForeground, fontSize: 11 }}>{field === "minRate" ? "Minimum Rate" : "Maximum Rate"}</Text>
@@ -126,7 +119,6 @@ function DrawerPanel({ initial, workers, contractors, loading, workerError, cont
               <Text style={{ color: chrome.secondaryForeground }}>₱</Text><TextInput accessibilityLabel={field === "minRate" ? "Minimum Rate" : "Maximum Rate"} value={draft[field]} onChangeText={value => { setDraft(current => ({ ...current, [field]: value })); setError(null); }} keyboardType="decimal-pad" placeholder="Any" placeholderTextColor={chrome.secondaryForeground} style={{ flex: 1, minWidth: 0, minHeight: 44, color: chrome.foreground, fontSize: 13, paddingVertical: 8 }} />
             </View>
           </View>)}</View>
-        </> : <Text style={{ color: chrome.secondaryForeground, fontSize: 12, lineHeight: 18 }}>Contractor quotes are project-specific. No comparable directory rate is stored, so budget filtering is unavailable.</Text>}
       </View>
     </KeyboardAwareScrollView>
     <View style={{ borderTopWidth: 1, borderColor: chrome.border, paddingHorizontal: 16, paddingTop: 12, paddingBottom: Math.max(insets.bottom, 12), gap: 10 }}>

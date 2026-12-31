@@ -25,14 +25,14 @@ export function ProfileField({ editing, saving, style, onChangeText, ...props }:
 }
 
 export function ProfileEditActions({ saving, canSave = true, onSave, onCancel, saveLabel = "Save" }: {
-  saving: boolean; canSave?: boolean; onSave: () => void; onCancel: () => void; saveLabel?: string;
+  saving: boolean; canSave?: boolean; onSave: () => void; onCancel?: () => void; saveLabel?: string;
 }) {
   return (
     <View className="flex-row gap-3 mt-1">
-      <Pressable accessibilityRole="button" disabled={saving} onPress={onCancel}
+      {onCancel && <Pressable accessibilityRole="button" disabled={saving} onPress={onCancel}
         className="flex-1 py-4 rounded-2xl items-center bg-muted" style={{ opacity: saving ? 0.5 : 1 }}>
         <Text className="font-bold text-sm text-foreground">Cancel</Text>
-      </Pressable>
+      </Pressable>}
       <Pressable accessibilityRole="button" disabled={saving || !canSave} onPress={onSave}
         className="flex-1 py-4 rounded-2xl items-center bg-primary" style={{ opacity: saving || !canSave ? 0.5 : 1 }}>
         <Text className="font-bold text-sm text-primary-foreground">{saving ? "Saving…" : saveLabel}</Text>

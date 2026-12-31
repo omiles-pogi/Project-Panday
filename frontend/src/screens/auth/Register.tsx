@@ -148,6 +148,8 @@ export default function Register() {
                 autoCapitalize="characters"
                 editable={!submitting}
               />
+              {role === "worker" && <Text className="text-xs text-muted-foreground">After approval, you&apos;ll set your work specialty and experience in Skills &amp; Profile.</Text>}
+              {role === "contractor" && <Text className="text-xs text-muted-foreground">After approval, open Company Profile and add your team roles under Team Details.</Text>}
             </View>
           ) : null}
 

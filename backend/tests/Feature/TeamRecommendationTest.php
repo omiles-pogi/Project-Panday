@@ -144,11 +144,13 @@ class TeamRecommendationTest extends TestCase
         $owner = $this->owner();
         $worker = $this->person('Painter', []);
         $contractor = $this->person('Painting renovation', ['Surface preparation'], 'contractor');
-        $this->person('Roofing', [], 'contractor');
+        $roofer = $this->person('Roofing', [], 'contractor');
         $project = $this->project($owner, [['name' => 'Painting and surface preparation', 'durationWeeks' => 1]]);
         $result = $this->recommendationsFor($project, $owner);
         $this->assertSame([$worker->id], array_column($result['workers'], 'id'));
-        $this->assertSame([$contractor->id], array_column($result['contractors'], 'id'));
+        $this->assertSame([$contractor->id, $roofer->id], array_column($result['contractors'], 'id'));
+        $this->assertArrayNotHasKey('specialization', $result['contractors'][0]);
+        $this->assertSame('Confirm availability', $result['contractors'][0]['availability']);
         $this->assertNull($result['contractors'][0]['estimatedWage']);
         $this->assertSame(5000, $result['contractorBudget']);
     }
@@ -173,6 +175,33 @@ class TeamRecommendationTest extends TestCase
         $this->assertFalse(app(TeamRecommendationService::class)->forProject($project->fresh(), $owner)['planApproved']);
     }
 
+    public function test_general_contractor_teams_are_recommended_with_their_own_recorded_roles(): void
+    {
+        $owner = $this->owner();
+        $project = $this->project($owner, [['name' => 'Foundation', 'durationWeeks' => 1]]);
+        $first = $this->person('General Contractor', ['Permitting'], 'contractor');
+        $second = $this->person('General Construction', [], 'contractor');
+        $first->contractorProfile()->update(['company_name' => 'Omiles Contractor Team']);
+        $first->contractorProfile->update(['team_roles' => ['Engineer', 'Architect'], 'availability_status' => 'accepting_projects']);
+        $second->contractorProfile->update(['team_roles' => ['Engineer'], 'availability_status' => 'unavailable']);
+        $pending = $this->person('General Contractor', [], 'contractor', 'pending');
+        $assigned = $this->person('General Contractor', [], 'contractor');
+        $project->contractors()->attach($assigned);
+        $worker = $this->person('Mason', ['Foundation']);
+
+        $data = $this->recommendationsFor($project, $owner);
+
+        $this->assertSame([$first->id, $second->id], array_column($data['contractors'], 'id'));
+        $this->assertNotContains($pending->id, array_column($data['contractors'], 'id'));
+        $this->assertSame('Omiles Contractor Team', $data['contractors'][0]['companyName']);
+        $this->assertSame(['Engineer', 'Architect'], $data['contractors'][0]['teamRoles']);
+        $this->assertSame(['Engineer'], $data['contractors'][1]['teamRoles']);
+        $this->assertSame('Accepting projects (self-reported)', $data['contractors'][0]['availability']);
+        $this->assertSame('Unavailable (self-reported)', $data['contractors'][1]['availability']);
+        $this->assertSame([], $data['contractors'][0]['matchedSkills']);
+        $this->assertSame([$worker->id], array_column($data['workers'], 'id'));
+    }
+
     public function test_matching_failure_does_not_break_existing_team_or_expose_diagnostics(): void
     {
         $owner = $this->owner();
@@ -186,16 +215,18 @@ class TeamRecommendationTest extends TestCase
         $this->assertStringNotContainsString('Private diagnostic', $response->getContent());
     }
 
-    public function test_contractor_project_type_compatibility_uses_approved_scope_not_an_unapproved_project_rename(): void
+    public function test_contractor_rank_uses_recorded_schedule_overlap_even_without_trade_activities(): void
     {
         $owner = $this->owner();
         $residential = $this->person('Residential construction', [], 'contractor');
         $renovation = $this->person('Renovations', [], 'contractor');
-        $this->person('Roofing renovations', ['Roofing'], 'contractor');
-        $house = $this->project($owner, [['name' => 'Foundation', 'durationWeeks' => 3]], ['projectTitle' => 'Two-storey house construction']);
-        $room = $this->project($owner, [['name' => 'Painting', 'durationWeeks' => 1]], ['projectTitle' => 'Room painting renovation']);
-        $room->update(['title' => 'New house construction']);
-        $this->assertSame([$residential->id], array_column($this->recommendationsFor($house, $owner)['contractors'], 'id'));
-        $this->assertSame([$renovation->id], array_column($this->recommendationsFor($room, $owner)['contractors'], 'id'));
+        $other = $this->project($owner, []);
+        $other->contractors()->attach($residential);
+        $project = $this->project($owner, []);
+
+        $data = $this->recommendationsFor($project, $owner);
+        $this->assertSame([], $data['workers']);
+        $this->assertSame([$renovation->id, $residential->id], array_column($data['contractors'], 'id'));
+        $this->assertSame([0, 1], array_column($data['contractors'], 'scheduleOverlapCount'));
     }
 }

@@ -17,7 +17,6 @@ class SearchContractorsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'specialization' => ['nullable', 'string', 'max:100'],
             'skills' => ['nullable', 'array', 'max:20'],
             'skills.*' => ['string', 'max:50'],
         ];

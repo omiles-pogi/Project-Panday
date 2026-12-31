@@ -27,8 +27,8 @@ export async function searchWorkers(params: { trade?: string; skills?: string[] 
   return data as WorkerSearchResult[];
 }
 
-export async function fetchWorkerProfile(workerId: number): Promise<WorkerPublicProfile> {
-  const data = await apiFetch(`/api/workers/${workerId}`);
+export async function fetchWorkerProfile(workerId: number, signal?: AbortSignal): Promise<WorkerPublicProfile> {
+  const data = await apiFetch(`/api/workers/${workerId}`, signal ? { signal } : undefined);
   return data as WorkerPublicProfile;
 }
 

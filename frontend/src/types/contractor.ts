@@ -1,9 +1,19 @@
+export const CONTRACTOR_TEAM_ROLES = ["Engineer", "Architect", "Foreman", "Site Supervisor", "Project Manager"] as const;
+export type ContractorTeamRole = typeof CONTRACTOR_TEAM_ROLES[number];
+
+export const CONTRACTOR_AVAILABILITY_LABELS = {
+  accepting_projects: "Accepting projects",
+  unavailable: "Unavailable",
+} as const;
+export type ContractorAvailability = keyof typeof CONTRACTOR_AVAILABILITY_LABELS;
+
 export interface ContractorProfile {
   company_name: string | null;
-  specialization: string;
   years_experience: number;
   bio: string | null;
   skills: { skill: string }[];
+  team_roles?: ContractorTeamRole[] | null;
+  availability_status?: ContractorAvailability | null;
 }
 
 export interface ContractorSearchResult {
@@ -12,10 +22,11 @@ export interface ContractorSearchResult {
   name: string;
   email?: string;
   companyName: string | null;
-  specialization: string;
   yearsExperience: number;
   bio: string | null;
   skills: string[];
+  teamRoles?: ContractorTeamRole[];
+  availabilityStatus?: ContractorAvailability | null;
   averageRating: number | null;
   ratingCount: number;
   matchedSkillCount: number;
@@ -34,10 +45,12 @@ export interface ContractorPublicProfile {
   id: number;
   name: string;
   companyName: string | null;
-  specialization: string | null;
   yearsExperience: number | null;
   bio: string | null;
-  skills: string[];
+  teamRoles?: ContractorTeamRole[];
+  availabilityStatus?: ContractorAvailability | null;
+  hasLicenseOnFile?: boolean;
+  completedProjectCount?: number;
   averageRating: number | null;
   ratingCount: number;
   ratings: ContractorRatingEntry[];

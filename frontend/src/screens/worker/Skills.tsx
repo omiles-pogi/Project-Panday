@@ -9,51 +9,62 @@ import ProfilePhoto from "@/components/ProfilePhoto";
 import AccountManagement from "@/components/AccountManagement";
 import { useAuth } from "@/context/AuthContext";
 import { fetchWorkerProfile, updateMyWorkerProfile } from "@/services/api/workers";
+import type { WorkerPublicProfile } from "@/types/worker";
 
-export default function Skills() {
-  const { user } = useAuth();
+const SPECIALTIES = [
+  "Mason", "Carpenter", "Electrician", "Plumber", "Welder", "Painter", "Tile Setter", "Roofer",
+  "Steelman / Steel Fixer", "Foreman", "General Construction Worker",
+];
+
+type SpecialtyField = "trade" | "skill";
+
+export default function Skills({ setup }: { setup?: { profile: WorkerPublicProfile; onComplete: () => void } } = {}) {
+  const { user, logout } = useAuth();
   const form = useProfileEdit({ trade: "", yearsExperience: "", bio: "", minDailyWage: "", skills: [] as string[] });
   const { trade, yearsExperience, bio, minDailyWage, skills } = form.draft;
   const { editing, saving, saved, error, load } = form;
   const [skillInput, setSkillInput] = useState("");
+  const [picker, setPicker] = useState<{ field: SpecialtyField; query: string } | null>(null);
   const [averageRating, setAverageRating] = useState<number | null>(null);
   const [ratingCount, setRatingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const userId = user?.id;
 
+  const setupProfile = setup?.profile;
   useEffect(() => {
     if (!userId) return;
     let cancelled = false;
-    fetchWorkerProfile(userId)
+    (setupProfile ? Promise.resolve(setupProfile) : fetchWorkerProfile(userId))
       .then((profile) => {
         if (cancelled) return;
         load({ trade: profile.trade ?? "", yearsExperience: profile.yearsExperience != null ? String(profile.yearsExperience) : "",
-          bio: profile.bio ?? "", minDailyWage: profile.minDailyWage != null ? String(profile.minDailyWage) : "", skills: profile.skills });
+          bio: profile.bio ?? "", minDailyWage: profile.minDailyWage != null ? String(profile.minDailyWage) : "", skills: profile.skills }, !!setupProfile);
         setAverageRating(profile.averageRating);
         setRatingCount(profile.ratingCount);
       })
       .catch((err) => { if (!cancelled) setLoadError(err instanceof Error ? err.message : "Failed to load profile."); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [userId, load]);
+  }, [userId, load, setupProfile]);
 
-  const addSkill = () => {
-    if (!editing || saving) return;
-    const trimmed = skillInput.trim();
-    if (!trimmed || skills.some((s) => s.toLowerCase() === trimmed.toLowerCase())) {
+  const addSkill = (value: string) => {
+    if (!editing || saving || skills.length >= 20) return;
+    const trimmed = value.trim();
+    if (!trimmed || [trade, ...skills].some((skill) => skill.trim().toLowerCase() === trimmed.toLowerCase())) {
       setSkillInput("");
       return;
     }
     form.change("skills", [...skills, trimmed]);
     setSkillInput("");
+    setPicker(null);
   };
 
   const removeSkill = (skill: string) => {
     form.change("skills", skills.filter((s) => s !== skill));
   };
 
-  const canSave = trade.trim().length > 0 && yearsExperience.trim().length > 0 && skills.length > 0 && !saving;
+  const canSave = trade.trim().length > 0 && yearsExperience.trim().length > 0 && Number(yearsExperience) <= 80 && !saving;
 
   const save = async () => {
     if (!canSave) return;
@@ -71,9 +82,45 @@ export default function Skills() {
     });
   };
 
+  useEffect(() => {
+    if (saved) setup?.onComplete();
+  }, [saved, setup]);
+
+  const specialtyOptions = (field: SpecialtyField) => {
+    if (!editing || (field === "skill" && skills.length >= 20)) return null;
+    const open = picker?.field === field;
+    const excluded = field === "skill" ? [trade, ...skills].map(value => value.trim().toLowerCase()) : [];
+    return <View>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open, disabled: saving }} disabled={saving}
+        onPress={() => setPicker(open ? null : { field, query: "" })} className="flex-row items-center gap-2 self-start rounded-xl bg-muted px-3 py-2">
+        <Ionicons name={open ? "chevron-up" : "chevron-down"} size={16} color="#d97706" />
+        <Text className="text-xs font-semibold text-foreground">{field === "trade" ? "Browse work specialties" : "Browse additional specialties"}</Text>
+      </Pressable>
+      {open && <View className="mt-2 rounded-xl border border-border bg-card px-2">
+        {SPECIALTIES.filter(option => option.toLowerCase().includes(picker.query.trim().toLowerCase()) && !excluded.includes(option.toLowerCase())).map(option =>
+          <Pressable key={option} accessibilityRole="button" disabled={saving} className="min-h-11 justify-center px-2"
+            onPress={() => {
+              if (field === "trade") form.change("trade", option);
+              else addSkill(option);
+              setPicker(null);
+            }}>
+            <Text className="text-sm text-foreground">{option}</Text>
+          </Pressable>
+        )}
+        <Pressable accessibilityRole="button" disabled={saving} className="min-h-11 justify-center px-2" onPress={() => {
+          if (field === "trade") form.change("trade", "");
+          else setSkillInput("");
+          setPicker(null);
+        }}>
+          <Text className="text-sm text-foreground">Other (Specify)</Text>
+        </Pressable>
+      </View>}
+    </View>;
+  };
+
   if (loading) {
     return (
-      <Screen topInset={false}>
+      <Screen topInset={!!setup}>
         <View className="items-center justify-center py-12">
           <ActivityIndicator color="#f59e0b" />
         </View>
@@ -84,13 +131,13 @@ export default function Skills() {
   const name = user?.name ?? "Worker";
 
   return (
-    <Screen topInset={false}>
+    <Screen topInset={!!setup}>
       <PageHeader
-        title="Skills & Profile"
-        subtitle="This is what homeowners and contractors see when searching for workers."
+        title={setup ? "Set up your worker profile" : "Skills & Profile"}
+        subtitle={setup ? "Enter your main specialty so homeowners and contractors can find you." : "This is what homeowners and contractors see when searching for workers."}
       />
 
-      <Card>
+      {!setup && <><Card>
         <View className="flex-row gap-4 items-center">
           <ProfilePhoto name={name} />
           <View className="flex-1" style={{ gap: 4 }}>
@@ -110,18 +157,25 @@ export default function Skills() {
         </View>
       </Card>
 
-      <NameCard requireEdit />
+      <NameCard requireEdit /></>}
 
-      <Card title="Profile details" right={<ProfileEditButton editing={editing} disabled={!form.ready} section="profile details" onPress={() => { setSkillInput(""); form.begin(); }} />}>
+      <Card title="Profile details" right={setup ? undefined : <ProfileEditButton editing={editing} disabled={!form.ready} section="profile details" onPress={() => { setSkillInput(""); setPicker(null); form.begin(); }} />}>
         <View style={{ gap: 12 }}>
-          <ProfileField editing={editing} saving={saving} label="Trade" value={trade} onChangeText={(text) => form.change("trade", text)} placeholder="e.g. Mason, Electrician, Carpenter" />
+          <ProfileField editing={editing} saving={saving} label="Work Specialty" value={trade} maxLength={100}
+            onChangeText={(text) => {
+              form.change("trade", text);
+              if (picker?.field === "trade") setPicker({ field: "trade", query: text });
+            }} placeholder="e.g. Mason, Electrician, Carpenter" />
+          {specialtyOptions("trade")}
           <ProfileField editing={editing} saving={saving}
             label="Years of experience"
             value={yearsExperience}
             onChangeText={(t) => form.change("yearsExperience", t.replace(/[^0-9]/g, ""))}
             placeholder="e.g. 5"
             keyboardType="number-pad"
+            maxLength={2}
           />
+          {Number(yearsExperience) > 80 && <Text className="text-xs text-danger">Enter 0 to 80 years of experience.</Text>}
           <ProfileField editing={editing} saving={saving}
             label="Minimum daily wage (₱, optional)"
             value={minDailyWage}
@@ -141,7 +195,7 @@ export default function Skills() {
           />
 
           <View>
-            <Text className="text-xs font-medium mb-2 text-secondary-foreground">Skills</Text>
+            <Text className="text-xs font-medium mb-2 text-secondary-foreground">Additional specialties and skills (optional)</Text>
             <View className="flex-row flex-wrap gap-2 mb-2">
               {skills.map((skill) => (
                 <Pressable
@@ -159,31 +213,41 @@ export default function Skills() {
               ))}
               {skills.length === 0 && <Text className="text-xs text-muted-foreground">No skills added yet</Text>}
             </View>
-            {editing && <View className="flex-row gap-2">
+            {editing && skills.length < 20 && <View className="flex-row gap-2">
               <View className="flex-1">
                 <ProfileField editing={editing} saving={saving}
                   label=""
+                  accessibilityLabel="Additional specialty or skill"
                   value={skillInput}
-                  onChangeText={setSkillInput}
-                  placeholder="e.g. Concrete Work"
-                  onSubmitEditing={addSkill}
+                  maxLength={50}
+                  onChangeText={value => {
+                    setSkillInput(value);
+                    if (picker?.field === "skill") setPicker({ field: "skill", query: value });
+                  }}
+                  placeholder="e.g. Tile Setter or Concrete Work"
+                  onSubmitEditing={() => addSkill(skillInput)}
                   returnKeyType="done"
                 />
               </View>
-              <Pressable disabled={saving} onPress={addSkill} accessibilityLabel="Add skill" className="px-4 items-center justify-center rounded-xl bg-primary">
+              <Pressable disabled={saving} onPress={() => addSkill(skillInput)} accessibilityLabel="Add skill" className="px-4 items-center justify-center rounded-xl bg-primary">
                 <Ionicons name="add" size={18} color="#0f1117" />
               </Pressable>
             </View>}
+            {specialtyOptions("skill")}
+            {editing && skills.length >= 20 && <Text className="text-xs text-muted-foreground">20 additional specialties and skills added.</Text>}
           </View>
 
           {error && <Text className="text-xs text-danger">{error}</Text>}
           {loadError && <Text className="text-xs text-danger">{loadError}</Text>}
           {saved && <Badge label="Saved" color="#10b981" />}
 
-          {editing && <ProfileEditActions saving={saving} canSave={canSave} onSave={save} onCancel={() => { form.cancel(); setSkillInput(""); }} />}
+          {editing && <ProfileEditActions saving={saving} canSave={canSave} onSave={save} saveLabel={setup ? "Save and continue" : "Save"}
+            onCancel={setup ? undefined : () => { form.cancel(); setSkillInput(""); setPicker(null); }} />}
         </View>
       </Card>
-      <AccountManagement accountInformation />
+      {setup ? <Pressable accessibilityRole="button" disabled={saving} onPress={() => void logout()} className="self-center p-3">
+        <Text className="font-medium text-danger">Sign out</Text>
+      </Pressable> : <AccountManagement accountInformation />}
     </Screen>
   );
 }

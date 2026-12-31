@@ -3,12 +3,9 @@ import { useFocusEffect } from "expo-router";
 import { Text, View, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Badge, Card, Field, PageHeader } from "@/components/ui";
-import { rateWorker } from "@/services/api/workers";
 import { fetchHomeownerTeam } from "@/services/api/homeownerTeam";
 import { rateContractor } from "@/services/api/contractors";
 import {
-  assignWorkerToProject,
-  unassignWorkerFromProject,
   assignContractorToProject,
   unassignContractorFromProject,
   fetchActiveDashboard,
@@ -17,15 +14,14 @@ import {
 import { usePlan } from "@/context/PlanContext";
 import { useTheme } from "@/context/ThemeContext";
 import { ProfileAvatar } from "@/components/ProfilePhoto";
-import { peso } from "@/utils/currency";
 import { wageLine } from "@/utils/wage";
 import TeamProfileDetails from "@/components/homeowner/TeamProfileDetails";
+import ContractorTeamDetails from "@/components/ContractorTeamDetails";
 import { useHiringProjectPrompt } from "@/components/homeowner/ProjectHiringPrompt";
 import WorkersDirectory from "@/components/homeowner/WorkersDirectory";
-import TeamRecommendations, { RecommendationFacts } from "@/components/homeowner/TeamRecommendations";
+import TeamRecommendations from "@/components/homeowner/TeamRecommendations";
 import type { RecommendationEvidence, TeamRecommendations as RecommendationData } from "@/types/teamRecommendations";
 import type { HiringWage, HiringWageData } from "@/types/project";
-import type { WorkerSearchResult } from "@/types/worker";
 import type { ContractorSearchResult } from "@/types/contractor";
 
 function RatingForm({ onCancel, onSubmit }: { onCancel: () => void; onSubmit: (score: number, comment?: string) => Promise<void> }) {
@@ -145,125 +141,6 @@ function HiringWageInfo({ preview, projectId, loading }: { preview?: HiringWage;
   );
 }
 
-function WorkerCard({
-  worker,
-  projectId,
-  assigned,
-  onAssignedChange,
-  hiringWage,
-  wageLoading,
-  pending,
-  onInvited,
-  onView,
-  onNeedsProject,
-  recommendation,
-  requestLocks,
-}: {
-  worker: WorkerSearchResult;
-  recommendation?: RecommendationEvidence;
-  requestLocks: Set<string>;
-  projectId: number | null;
-  assigned: boolean;
-  onAssignedChange: (id: number, assigned: boolean) => void;
-  hiringWage?: HiringWage;
-  wageLoading: boolean;
-  pending: boolean;
-  onInvited: () => void;
-  onView: () => void;
-  onNeedsProject: () => void;
-}) {
-  const [rating, setRating] = useState(false);
-  const [done, setDone] = useState(false);
-  const [assigning, setAssigning] = useState(false);
-  // The parent also restores pending requests from this project's real hiring records.
-  const [invited, setInvited] = useState(false);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-
-  const toggleAssign = async () => {
-    const key = `${projectId}:worker:${worker.id}`;
-    if (!projectId || assigning || requestLocks.has(key) || (!assigned && (pending || invited))) return;
-    requestLocks.add(key);
-    setAssigning(true);
-    setInviteError(null);
-    try {
-      if (assigned) {
-        await unassignWorkerFromProject(projectId, worker.id);
-        onAssignedChange(worker.id, false);
-      } else {
-        await assignWorkerToProject(projectId, worker.id);
-        setInvited(true);
-        onInvited();
-      }
-    } catch (err) {
-      setInviteError(err instanceof Error ? err.message : "Failed to send invite.");
-    } finally {
-      requestLocks.delete(key);
-      setAssigning(false);
-    }
-  };
-
-  return (
-    <Card>
-      <View className="flex-row items-start justify-between gap-2 mb-2">
-        <ProfileAvatar name={worker.name} url={worker.photoUrl} size={40} />
-        <View className="flex-1">
-          <Text className="font-bold text-sm text-foreground">{worker.name}</Text>
-          <Text className="text-xs text-muted-foreground">
-            {worker.trade} · {worker.yearsExperience} yrs experience
-          </Text>
-          <Text className="text-xs mt-0.5 font-semibold" style={{ color: worker.minDailyWage != null ? "#10b981" : "#9ca3af" }}>
-            {worker.minDailyWage != null ? `Asks from ${peso(worker.minDailyWage)}/day` : "Asking daily rate not provided"}
-          </Text>
-        </View>
-        {worker.averageRating != null ? (
-          <View className="flex-row items-center gap-1">
-            <Ionicons name="star" size={13} color="#f59e0b" />
-            <Text className="text-xs font-semibold" style={{ color: "#f59e0b" }}>
-              {worker.averageRating} ({worker.ratingCount})
-            </Text>
-          </View>
-        ) : (
-          <Text className="text-xs text-muted-foreground">No ratings yet</Text>
-        )}
-      </View>
-
-      {recommendation ? <RecommendationFacts match={recommendation} /> : projectId && <HiringWageInfo preview={hiringWage} projectId={projectId} loading={wageLoading} />}
-      {worker.bio && <Text className="text-xs text-secondary-foreground mb-2">{worker.bio}</Text>}
-
-      <View className="flex-row flex-wrap gap-1.5 mb-3">
-        {worker.skills.map((skill) => (
-          <Badge key={skill} label={skill} color="#9ca3af" />
-        ))}
-      </View>
-
-      <Pressable accessibilityRole="button" accessibilityLabel={`View ${worker.name}'s profile`} onPress={onView} className="self-start px-3 py-2 rounded-xl bg-muted border border-border mb-2"><Text className="text-xs font-semibold text-foreground">View Profile</Text></Pressable>
-      <AssignButton assigned={assigned} pending={(invited || pending) && !assigned} assigning={assigning} onPress={projectId ? toggleAssign : onNeedsProject} />
-      {inviteError && <Text className="text-xs text-danger mb-2">{inviteError}</Text>}
-
-      {done ? (
-        <Badge label="Rating submitted" color="#10b981" />
-      ) : rating ? (
-        <RatingForm
-          onCancel={() => setRating(false)}
-          onSubmit={async (score, comment) => {
-            try {
-              await rateWorker(worker.id, score, comment);
-              setDone(true);
-              setRating(false);
-            } catch {
-              // Leave the form open so the user can retry.
-            }
-          }}
-        />
-      ) : (
-        <Pressable onPress={() => setRating(true)} className="self-start px-3 py-1.5 rounded-lg bg-muted border border-border">
-          <Text className="text-xs font-medium text-muted-foreground">Rate this worker</Text>
-        </Pressable>
-      )}
-    </Card>
-  );
-}
-
 function ContractorCard({
   contractor,
   projectId,
@@ -297,6 +174,7 @@ function ContractorCard({
   // Keep immediate feedback while the parent refreshes the persisted pending request.
   const [invited, setInvited] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
+  const displayName = contractor.companyName || contractor.name;
 
   const toggleAssign = async () => {
     const key = `${projectId}:contractor:${contractor.id}`;
@@ -324,13 +202,10 @@ function ContractorCard({
   return (
     <Card>
       <View className="flex-row items-start justify-between gap-2 mb-2">
-        <ProfileAvatar name={contractor.name} url={contractor.photoUrl} size={40} />
+        <ProfileAvatar name={displayName} url={contractor.photoUrl} size={40} />
         <View className="flex-1">
-          <Text className="font-bold text-sm text-foreground">{contractor.name}</Text>
-          {!!contractor.companyName && <Text className="text-xs text-muted-foreground">{contractor.companyName}</Text>}
-          <Text className="text-xs text-muted-foreground">
-            {contractor.specialization} · {contractor.yearsExperience} yrs experience
-          </Text>
+          <Text className="font-bold text-sm text-foreground">{displayName}</Text>
+          <Text className="text-xs text-muted-foreground">{contractor.yearsExperience} yrs experience</Text>
         </View>
         {contractor.averageRating != null ? (
           <View className="flex-row items-center gap-1">
@@ -344,16 +219,16 @@ function ContractorCard({
         )}
       </View>
 
-      {recommendation ? <RecommendationFacts match={recommendation} /> : projectId && <HiringWageInfo preview={hiringWage} projectId={projectId} loading={wageLoading} />}
+      <View className="gap-1 mb-3">
+        <ContractorTeamDetails roles={contractor.teamRoles} />
+        {recommendation && (
+          <Text className="text-xs text-muted-foreground">{recommendation.availability}</Text>
+        )}
+      </View>
+      {!recommendation && projectId && <HiringWageInfo preview={hiringWage} projectId={projectId} loading={wageLoading} />}
       {contractor.bio && <Text className="text-xs text-secondary-foreground mb-2">{contractor.bio}</Text>}
 
-      <View className="flex-row flex-wrap gap-1.5 mb-3">
-        {contractor.skills.map((skill) => (
-          <Badge key={skill} label={skill} color="#9ca3af" />
-        ))}
-      </View>
-
-      <Pressable accessibilityRole="button" accessibilityLabel={`View ${contractor.name}'s profile`} onPress={onView} className="self-start px-3 py-2 rounded-xl bg-muted border border-border mb-2"><Text className="text-xs font-semibold text-foreground">View Profile</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel={`View ${displayName}'s profile`} onPress={onView} className="self-start px-3 py-2 rounded-xl bg-muted border border-border mb-2"><Text className="text-xs font-semibold text-foreground">View Profile</Text></Pressable>
       <AssignButton assigned={assigned} pending={(invited || pending) && !assigned} assigning={assigning} onPress={projectId ? toggleAssign : onNeedsProject} />
       {inviteError && <Text className="text-xs text-danger mb-2">{inviteError}</Text>}
 
@@ -387,9 +262,7 @@ export default function FindWorkers() {
   const [profile, setProfile] = useState<{ id: number; name: string; role: "worker" | "contractor" } | null>(null);
   const [projectId, setProjectId] = useState<number | null>(null);
   const [projectTitle, setProjectTitle] = useState<string | null>(null);
-  const [assignedWorkerIds, setAssignedWorkerIds] = useState<Set<number>>(new Set());
   const [assignedContractorIds, setAssignedContractorIds] = useState<Set<number>>(new Set());
-  const [pendingWorkerIds, setPendingWorkerIds] = useState<Set<number>>(new Set());
   const [pendingContractorIds, setPendingContractorIds] = useState<Set<number>>(new Set());
   const [hiringWages, setHiringWages] = useState<HiringWageData | null>(null);
   const [wageLoading, setWageLoading] = useState(true);
@@ -415,9 +288,7 @@ export default function FindWorkers() {
       setProjectId(null);
       setProjectTitle(null);
       setPendingTitle(null);
-      setAssignedWorkerIds(new Set());
       setAssignedContractorIds(new Set());
-      setPendingWorkerIds(new Set());
       setPendingContractorIds(new Set());
       // The project the homeowner is looking at (the dashboard selects it for the AI chat too).
       const selected = /^\d+$/.test(activeProjectKey) ? Number(activeProjectKey) : undefined;
@@ -430,7 +301,6 @@ export default function FindWorkers() {
           setProjectId(started?.id ?? null);
           setProjectTitle(started?.title ?? null);
           setPendingTitle(project && !started ? project.title : null);
-          setAssignedWorkerIds(new Set(started?.workers.map((w) => w.id) ?? []));
           setAssignedContractorIds(new Set(started?.contractors.map((c) => c.id) ?? []));
           if (started) {
             return Promise.allSettled([fetchHiringWages(started.id), fetchHomeownerTeam(started.id)]).then(([wages, team]) => {
@@ -439,7 +309,6 @@ export default function FindWorkers() {
                 else setWageError("Wage previews could not be loaded. Refresh to retry.");
                 if (team.status === "fulfilled") {
                   setRecommendations(team.value.recommendations ?? null);
-                  setPendingWorkerIds(new Set(team.value.pendingWorkers.map(request => request.workerId)));
                   setPendingContractorIds(new Set(team.value.pendingContractorIds));
                 } else setWageError("Project recommendations and invitations could not be refreshed. Please retry.");
               }
@@ -458,16 +327,6 @@ export default function FindWorkers() {
     }, [activeProjectKey, ready, refreshProjectSelection, wageVersion])
   );
 
-  const handleWorkerAssignedChange = (id: number, assigned: boolean) => {
-    setWageVersion((version) => version + 1);
-    setAssignedWorkerIds((prev) => {
-      const next = new Set(prev);
-      if (assigned) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  };
-
   const handleContractorAssignedChange = (id: number, assigned: boolean) => {
     setWageVersion((version) => version + 1);
     setAssignedContractorIds((prev) => {
@@ -478,15 +337,8 @@ export default function FindWorkers() {
     });
   };
 
-  const workerWagesById = new Map(hiringWages?.workers.map((entry) => [entry.userId, entry]));
   const contractorWagesById = new Map(hiringWages?.contractors.map((entry) => [entry.userId, entry]));
 
-  const renderWorker = (worker: WorkerSearchResult, recommendation?: RecommendationEvidence) => <WorkerCard
-    key={String(projectId) + "-" + worker.id} worker={worker} projectId={projectId} recommendation={recommendation} requestLocks={requestLocks.current}
-    assigned={assignedWorkerIds.has(worker.id)} onAssignedChange={handleWorkerAssignedChange}
-    hiringWage={workerWagesById.get(worker.id)} wageLoading={wageLoading} pending={pendingWorkerIds.has(worker.id)}
-    onInvited={() => { setPendingWorkerIds(previous => new Set([...previous, worker.id])); setWageVersion(version => version + 1); }}
-    onView={() => setProfile({ id: worker.id, name: worker.name, role: "worker" })} onNeedsProject={projectFlow.requireProject} />;
   const renderContractor = (contractor: ContractorSearchResult, recommendation?: RecommendationEvidence) => <ContractorCard
     key={String(projectId) + "-" + contractor.id} contractor={contractor} projectId={projectId} recommendation={recommendation} requestLocks={requestLocks.current}
     assigned={assignedContractorIds.has(contractor.id)} onAssignedChange={handleContractorAssignedChange}
@@ -499,15 +351,15 @@ export default function FindWorkers() {
     && recommendations?.projectId === projectId ? recommendations : null;
 
   return <>
-    <WorkersDirectory workerTitle="Other Skilled Workers" showBanner={false} showProjectPrompt={!projectId} header={<>
-      <PageHeader title="Find Your Team" subtitle="Browse approved workers and contractors. Use the filters to narrow it down." />
+    <WorkersDirectory showBanner={false} showProjectPrompt={!projectId} header={<>
+      <PageHeader title="Find Contractors" subtitle="Browse approved contractor teams and see their team details." />
       <TeamRecommendations data={selectedRecommendations} loading={wageLoading} failed={!!projectId && !wageLoading && (!selectedRecommendations || !!wageError)}
-        renderWorker={worker => renderWorker(worker, worker)} renderContractor={contractor => renderContractor(contractor, contractor)} />
+        renderContractor={contractor => renderContractor(contractor, contractor)} />
       <Pressable accessibilityRole="button" accessibilityLabel="Refresh project recommendations" onPress={() => setWageVersion(version => version + 1)} className="self-start px-3 py-2 rounded-xl bg-muted"><Text className="text-xs text-foreground">Refresh recommendations</Text></Pressable>
-      <Text className="text-xs leading-5 text-muted-foreground">Wages are filled in automatically when team members join your project. Estimates are marked below; you do not need to enter amounts manually.</Text>
+      <Text className="text-xs leading-5 text-muted-foreground">The contractor fee estimate is filled in when a team accepts your invitation.</Text>
       {projectId && <View className="flex-row items-center gap-1.5 px-1">
         <Ionicons name="briefcase-outline" size={13} color="#9ca3af" />
-        <Text className="text-xs text-muted-foreground">Adding team members to: <Text className="text-foreground font-semibold">{projectTitle}</Text></Text>
+        <Text className="text-xs text-muted-foreground">Inviting a contractor to <Text className="text-foreground font-semibold">{projectTitle}</Text></Text>
       </View>}
       {!projectId && pendingTitle && <View className="flex-row items-start gap-1.5 px-1">
         <Ionicons name="hourglass-outline" size={13} color="#f59e0b" style={{ marginTop: 1 }} />
@@ -517,7 +369,7 @@ export default function FindWorkers() {
         <Text className="text-xs text-danger">Could not refresh team wages: {wageError}</Text>
         <Pressable accessibilityRole="button" onPress={() => setWageVersion(version => version + 1)} className="self-start px-3 py-2 rounded-lg bg-muted border border-border"><Text className="text-xs font-semibold text-foreground">Retry wages</Text></Pressable>
       </View>}
-    </>} renderWorker={worker => renderWorker(worker)} renderContractor={contractor => renderContractor(contractor)} />
+    </>} renderContractor={contractor => renderContractor(contractor)} />
     {profile && <TeamProfileDetails key={profile.role + "-" + profile.id} member={profile} onClose={() => setProfile(null)} />}
   </>;
 }

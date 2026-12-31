@@ -2,6 +2,10 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { load, hooks, nodes, text, deferred, tick, runtime, defaults } = require('./helpers/account-harness.cjs');
 const colors = load('src/theme/colors.ts', {});
+const contractorTypes = load('src/types/contractor.ts', {});
+const teamDetails = load('src/components/ContractorTeamDetails.tsx', {
+  'react/jsx-runtime': runtime, 'react-native': { Text: 'Text', View: 'View' },
+});
 const overview = (id = 7, extra = {}) => ({ projectId: id, title: `Project ${id}`, status: 'active', canInvite: true,
   approvedPlan: { budgetBreakdown: [{ category: 'Foundation and Excavation' }], phases: [{ name: 'Masonry' }] },
   team: [], pendingWorkers: [], pendingContractorIds: [], metrics: { total: 0, active: 0, pending: 0, needed: null }, ...extra });
@@ -19,6 +23,7 @@ async function harness(options = {}) {
     '@expo/vector-icons': { Ionicons: 'Icon' }, 'expo-linear-gradient': { LinearGradient: 'Gradient' },
     '@/context/ThemeContext': { useTheme: () => theme }, '@/components/ProfilePhoto': { ProfileAvatar: 'Avatar' },
     '@/components/MessageButton': defaults('Message'), '@/utils/currency': { peso: value => `PHP ${value}` },
+    '@/components/ContractorTeamDetails': teamDetails,
     '@/components/teamActionStyles': load('src/components/teamActionStyles.ts', {}),
     '../../../assets/home-hero-house.png': 'house.png', '../../../assets/workers-build-team.png': 'crew.png',
   });
@@ -26,8 +31,8 @@ async function harness(options = {}) {
     if (Array.isArray(node)) return node.map(expandUI);
     if (!node || typeof node !== 'object') return node;
     const children = node.type === 'Directory'
-      ? [node.props.beforeBanner, {type:ui.BuildTeamBanner,props:{canInvite:true,onBrowse:()=>routes.push('/homeowner/find-team')}}, 'Explore Skilled Workers', 'Explore Contractors', node.props.children]
-      : Object.values(ui).includes(node.type) ? node.type(node.props) : node.props?.children;
+      ? [node.props.beforeBanner, {type:ui.BuildTeamBanner,props:{canInvite:true,onBrowse:()=>routes.push('/homeowner/find-team')}}, 'Explore Contractors', node.props.children, 'Explore Skilled Workers']
+      : Object.values(ui).includes(node.type) || node.type === teamDetails.default ? node.type(node.props) : node.props?.children;
     return { ...node, props: { ...node.props, children: expandUI(children) } };
   };
   const resource = load('src/hooks/useFocusedResource.ts', {
@@ -48,7 +53,8 @@ async function harness(options = {}) {
     '@/hooks/useFocusedResource': resource,
     '@/services/api/homeownerTeam': { fetchHomeownerTeam: async id => { requests.push(id); const base = options.fetch ? await options.fetch(id) : current;
       return { ...base, recommendations: options.searchError || options.contractorSearchError ? null : {
-        projectId: base.projectId, planApproved: !!base.approvedPlan, workers: recommendations.filter(p=>p.matchedSkillCount>0), contractors: (options.contractors ?? []).filter(p=>p.matchedSkillCount>0),
+        projectId: base.projectId, planApproved: !!base.approvedPlan, workers: recommendations.filter(p=>p.matchedSkillCount>0),
+        contractors: options.contractorRecommendations ?? (options.contractors ?? []).filter(p=>p.matchedSkillCount>0),
       }}; } },
     '@/services/api/workers': { searchWorkers: async params => { searches.push(params); if (options.searchError) throw new Error('Search offline'); return recommendations; } },
     '@/services/api/contractors': { searchContractors: async params => { contractorSearches.push(params); if (options.contractorSearchError) throw new Error('Contractors offline'); return options.contractors ?? []; } },
@@ -72,7 +78,7 @@ test('current worker and contractor team cards and recommendations pass saved po
     const app = await harness({ mode, overview: overview(7, { team: [
       { ...worker(11), role: 'worker', status: 'Assigned', photoUrl: workerUrl },
       { id: 12, name: 'Recorded contractor', role: 'contractor', status: 'Assigned', specialization: 'Residential', skills: [], averageRating: null, ratingCount: 0, photoUrl: contractorUrl },
-    ] }), workers: [worker(21, { photoUrl: recommendedUrl })] });
+    ] }), contractorRecommendations: [contractor(21, { photoUrl: recommendedUrl })] });
     const urls = nodes(app.tree, 'Avatar').map(node => node.props.url);
     for (const url of [workerUrl, contractorUrl, recommendedUrl]) assert.ok(urls.includes(url));
     assert.equal(app.invitations.length, 0);
@@ -80,10 +86,14 @@ test('current worker and contractor team cards and recommendations pass saved po
   }
 });
 
-test('profile details forwards the saved worker or contractor photo to the existing shared avatar', async () => {
+test('public profiles show contractor availability and completed work, or worker skills', async () => {
   for (const role of ['worker', 'contractor']) {
     const h = hooks();
-    const data = { id: 42, name: 'Recorded applicant', photoUrl: '/api/account/photo/42/saved.jpg', yearsExperience: 4, skills: [], ratings: [], averageRating: null, ratingCount: 0 };
+    const data = { id: 42, name: 'Recorded applicant', photoUrl: '/api/account/photo/42/saved.jpg', yearsExperience: 4,
+      ratings: [], averageRating: null, ratingCount: 0, skills: ['Concrete'],
+      ...(role === 'worker' ? { trade: 'Mason' } : {
+        companyName: 'Recorded Company', availabilityStatus: 'unavailable', hasLicenseOnFile: true, completedProjectCount: 0,
+      }) };
     const Details = load('src/components/homeowner/TeamProfileDetails.tsx', {
       react: h.react, 'react/jsx-runtime': runtime,
       'react-native': { ActivityIndicator: 'Spinner', Modal: 'Modal', Pressable: 'Pressable', ScrollView: 'Scroll', Text: 'Text', View: 'View' },
@@ -91,27 +101,51 @@ test('profile details forwards the saved worker or contractor photo to the exist
       '@/hooks/useFocusedResource': { useFocusedResource: () => ({ data, loading: false }) },
       '@/services/api/workers': {}, '@/services/api/contractors': {}, '@/utils/currency': {},
       '@/components/ProfilePhoto': { ProfileAvatar: 'Avatar' },
+      '@/components/ContractorTeamDetails': teamDetails,
+      '@/types/contractor': contractorTypes,
     }).default;
     const tree = await h.render(() => Details({ member: { id: 42, name: data.name, role }, onClose() {} }));
     assert.equal(nodes(tree, 'Avatar')[0].props.url, data.photoUrl);
+    if (role === 'worker') {
+      assert.match(text(tree), /Mason/);
+      assert.match(text(tree), /Concrete/);
+    } else {
+      assert.match(text(tree), /Recorded Company/);
+      assert.match(text(tree), /Availability:\s+Unavailable/);
+      assert.match(text(tree), /License \/ ID:\s+On file/);
+      assert.match(text(tree), /Completed projects in Panday:\s+0/);
+      assert.doesNotMatch(text(tree), /Concrete/);
+    }
   }
+});
+
+test('recommended contractor companies show their own team roles and can open the public profile', async () => {
+  const first = contractor(41, { companyName: 'Omiles Contractor Team', matchedSkillCount: 0, teamRoles: ['Engineer', 'Architect'] });
+  const second = contractor(42, { companyName: 'Contractor 2', matchedSkillCount: 0, teamRoles: ['Engineer'] });
+  const app = await harness({ workers: [], contractorRecommendations: [first, second] });
+  const expected = ['Omiles Contractor Team', 'Team Details', 'Engineer, Architect', 'Contractor 2', 'Team Details', 'Engineer'];
+  const labels = nodes(app.tree, 'Text').map(node => text(node).trim()).filter(label => expected.includes(label));
+  assert.deepEqual(labels, expected);
+  nodes(app.tree, 'Pressable').find(node => node.props.accessibilityLabel === "View Omiles Contractor Team's profile").props.onPress();
+  assert.equal(nodes(await app.render(), 'Details')[0].props.member.id, first.id);
+  app.h.unmount();
 });
 
 test('workers dashboard orders real project sections, omits fake data and preserves the existing browse destination', async () => {
   const app = await harness(); const body = text(app.tree);
   assert.ok(body.indexOf('Team Overview') < body.indexOf('Build Your Team'));
   assert.ok(body.indexOf('Build Your Team') < body.indexOf('Current Team'));
-  assert.ok(body.indexOf('Build Your Team') < body.indexOf('Explore Skilled Workers'));
   assert.ok(body.indexOf('Explore Contractors') < body.indexOf('Current Team'));
   assert.equal(nodes(app.tree,'Directory').length,1);
   assert.equal(nodes(app.tree,'Pending')[0].props.projectId,7);
-  assert.ok(body.indexOf('Current Team') < body.indexOf('Recommended Workers for Your Project'));
+  assert.ok(body.indexOf('Current Team') < body.indexOf('Recommended Contractors'));
+  assert.ok(body.indexOf('Recommended Contractors') < body.indexOf('Explore Skilled Workers'));
   assert.match(body, /No team members yet/); assert.match(body, /Needed/); assert.doesNotMatch(body, /staffing headcount target/);
   nodes(app.tree, 'Pressable').find(node => node.props.accessibilityLabel === 'Team statistics information').props.onPress();
   assert.match(text(await app.render()), /staffing headcount target/);
   assert.doesNotMatch(body, /match score|100%|Available now|PHP 0/);
   assert.equal(app.requests[0], 7); assert.equal(app.searches.length, 0);
-  actions(app.tree, 'Browse Skilled Workers')[0].props.onPress(); assert.deepEqual(app.routes, ['/homeowner/find-team']);
+  actions(app.tree, 'Find Contractors')[0].props.onPress(); assert.deepEqual(app.routes, ['/homeowner/find-team']);
   assert.equal(metric(app.tree, 'Needed'), '—'); assert.equal(metric(app.tree, 'Total Team'), 0);
 });
 
@@ -129,27 +163,26 @@ test('current team preview expands and View, worker messaging and real assignmen
   assert.match(text(tree), /Individual schedules are not recorded/);
 });
 
-test('only backend skill matches are recommended; existing members are excluded and pending applications cannot be invited again', async () => {
+test('assigned workers stay visible without homeowner worker recruitment actions', async () => {
   const app = await harness({ overview: overview(7, { team: [{ ...worker(21), role: 'worker', status: 'Assigned' }], pendingWorkers: [{ workerId: 23, initiatedBy: 'worker' }] }),
-    workers: [worker(21), worker(22, { matchedSkillCount: 0 }), worker(23), worker(24, { minDailyWage: 700, averageRating: 4.5, ratingCount: 2 })] });
-  const identities = nodes(app.tree, 'Identity').map(node => node.props.person.id);
-  assert.deepEqual(identities, [21, 23, 24]);
-  assert.equal(actions(app.tree, 'Application Pending')[0].props.disabled, true);
-  assert.match(text(app.tree), /PHP 700/); assert.doesNotMatch(text(app.tree), /PHP 0/);
+    workers: [worker(21), worker(23), worker(24)] });
+  assert.deepEqual(nodes(app.tree, 'Identity').map(node => node.props.person.id), [21]);
+  assert.equal(nodes(app.tree, 'RecommendedWorkerCard').length, 0);
+  assert.equal(nodes(app.tree, 'Pending')[0].props.projectId, 7);
 });
 
-test('worker and contractor recommendations preserve endpoint ranking and exclude assigned or unmatched people using the approved plan',async()=>{
+test('contractor recommendations preserve endpoint ranking and exclude already assigned contractors',async()=>{
   for(const mode of ['light','dark']){
     const app=await harness({mode,overview:overview(7,{team:[{...contractor(41),role:'contractor',status:'Assigned'}]}),
       workers:[worker(23,{score:90}),worker(22,{score:70}),worker(24,{matchedSkillCount:0})],
-      contractors:[contractor(43,{photoUrl:'/api/account/photo/43/saved.jpg',averageRating:4.8,ratingCount:5}),contractor(42),contractor(41),contractor(44,{matchedSkillCount:0})]});
+      contractorRecommendations:[contractor(43,{photoUrl:'/api/account/photo/43/saved.jpg',averageRating:4.8,ratingCount:5}),contractor(42),contractor(41),contractor(44,{matchedSkillCount:0})]});
     const cards=nodes(app.tree,'RecommendedWorkerCard');
-    assert.deepEqual(cards.map(card=>card.props.worker.id),[23,22,43,42]);
+    assert.deepEqual(cards.map(card=>card.props.worker.id),[43,42,44]);
     assert.equal(app.searches.length,0); assert.equal(app.contractorSearches.length,0);
     assert.ok(nodes(app.tree,'Avatar').some(node=>node.props.url==='/api/account/photo/43/saved.jpg'));
     assert.doesNotMatch(text(app.tree),/AI match score|100%|PHP 0/);
     assert.equal(nodes(app.tree,'Directory').length,1);
-    assert.ok(text(app.tree).indexOf('Explore Contractors')<text(app.tree).indexOf('Recommended Workers for Your Project'));
+    assert.ok(text(app.tree).indexOf('Explore Contractors')<text(app.tree).indexOf('Recommended Contractors'));
   }
 });
 
@@ -166,7 +199,7 @@ test('recommended contractors keep profile viewing and guarded invitations on th
 
 test('empty and failed recommendations leave the complete directory and the active project recommendation section visible',async()=>{
   const empty=await harness({workers:[worker(23,{matchedSkillCount:0})],contractors:[contractor(43,{matchedSkillCount:0})]});
-  assert.match(text(empty.tree),/Recommended Workers for Your Project/);assert.match(text(empty.tree),/No recommendations available yet/);
+  assert.match(text(empty.tree),/Recommended Contractors/);assert.match(text(empty.tree),/No recommendations available yet/);
   assert.equal(nodes(empty.tree,'Directory').length,1);
   const partial=await harness({searchError:true,contractors:[contractor(43)]});
   assert.equal(nodes(partial.tree,'RecommendedWorkerCard').length,0);
@@ -178,7 +211,7 @@ test('empty and failed recommendations leave the complete directory and the acti
 test('without a current construction project recommendations are hidden and no plan matching requests run',async()=>{
   for(const options of [{key:'draft:new'},{overview:overview(7,{status:'not_started',canInvite:false})},{overview:overview(7,{status:'completed'})}]){
     const app=await harness(options);
-    assert.equal(nodes(app.tree,'Directory').length,1);assert.doesNotMatch(text(app.tree),/Recommended Workers for Your Project/);
+    assert.equal(nodes(app.tree,'Directory').length,1);assert.doesNotMatch(text(app.tree),/Recommended Contractors/);
     assert.equal(app.searches.length,0);assert.equal(app.contractorSearches.length,0);
   }
   const noPlan=await harness({overview:overview(7,{approvedPlan:null})});
@@ -187,10 +220,10 @@ test('without a current construction project recommendations are hidden and no p
 
 test('duplicate invite taps send one existing API request and refresh the true pending count after success', async () => {
   const gate = deferred();
-  const app = await harness({ invite: () => gate.promise });
+  const app = await harness({ contractors:[contractor(21)], inviteContractor: () => gate.promise });
   const send = actions(app.tree, 'Invite')[0].props.onPress;
-  send(); send(); await tick(); assert.deepEqual(app.invitations, [[7, 21]]);
-  app.setOverview(overview(7, { pendingWorkers: [{ workerId: 21, initiatedBy: 'homeowner' }], metrics: { total: 0, active: 0, pending: 1, needed: null } }));
+  send(); send(); await tick(); assert.deepEqual(app.contractorInvitations, [[7, 21]]);
+  app.setOverview(overview(7, { pendingContractorIds: [21], metrics: { total: 0, active: 0, pending: 1, needed: null } }));
   gate.resolve({ status: 'pending' }); await tick(); const tree = await app.render();
   assert.equal(actions(tree, 'Invite Sent')[0].props.disabled, true); assert.ok(app.requests.length >= 2);
   assert.equal(metric(tree, 'Pending'), 1);
@@ -198,10 +231,10 @@ test('duplicate invite taps send one existing API request and refresh the true p
 });
 
 test('failed invitation unlocks retry without inventing a pending request; stale invitation completion after unmount cannot refresh another project', async () => {
-  const app = await harness({ invite: async () => { throw new Error('Invite failed'); } });
+  const app = await harness({ contractors:[contractor(21)], inviteContractor: async () => { throw new Error('Invite failed'); } });
   actions(app.tree, 'Invite')[0].props.onPress(); await tick(); let tree = await app.render();
   assert.match(text(tree), /Invite failed/); assert.equal(actions(tree, 'Invite')[0].props.disabled, false);
-  const gate = deferred(); const old = await harness({ invite: () => gate.promise });
+  const gate = deferred(); const old = await harness({ contractors:[contractor(21)], inviteContractor: () => gate.promise });
   actions(old.tree, 'Invite')[0].props.onPress(); old.h.unmount(); gate.resolve({ status: 'pending' }); await tick();
   assert.equal(old.requests.length, 1);
 });
@@ -223,20 +256,20 @@ test('one directory remains visible while the selected project loads and when te
   assert.equal(nodes(failed.tree,'Directory').length,1);assert.match(nodes(failed.tree,'Directory')[0].props.teamError,/offline/);
 });
 
-test('directory invitations for workers and contractors use the selected project once and reflect persisted pending/assigned records',async()=>{
-  const workerGate=deferred(),contractorGate=deferred();
-  const app=await harness({invite:()=>workerGate.promise,inviteContractor:()=>contractorGate.promise});
-  const action=nodes(app.tree,'Directory')[0].props.renderInvite;
-  const workerAction=action(worker(31),'worker'),contractorAction=action({id:32},'contractor');
-  assert.equal(workerAction.props.disabled,false);assert.equal(contractorAction.props.disabled,false);
-  workerAction.props.onPress();workerAction.props.onPress();contractorAction.props.onPress();contractorAction.props.onPress();await tick();
-  assert.deepEqual(app.invitations,[[7,31]]);assert.deepEqual(app.contractorInvitations,[[7,32]]);
-  app.setOverview(overview(7,{pendingWorkers:[{workerId:31,initiatedBy:'homeowner'}],pendingContractorIds:[32],metrics:{total:0,active:0,pending:2,needed:null}}));
-  workerGate.resolve({status:'pending'});contractorGate.resolve({status:'pending'});let tree=await app.render();
-  for(const [id,role]of [[31,'worker'],[32,'contractor']]) assert.equal(nodes(tree,'Directory')[0].props.renderInvite({id},role).props.disabled,true);
-  app.setOverview(overview(7,{team:[{id:31,role:'worker',name:'Joined',skills:[],trade:'Mason',averageRating:null,ratingCount:0}],pendingContractorIds:[32]}));
+test('directory contractor invitations use the selected project and reflect persisted pending and assigned records',async()=>{
+  const gate=deferred();
+  const app=await harness({inviteContractor:()=>gate.promise});
+  const action=nodes(app.tree,'Directory')[0].props.renderInvite({id:32});
+  assert.equal(action.props.disabled,false);
+  action.props.onPress();action.props.onPress();await tick();
+  assert.deepEqual(app.contractorInvitations,[[7,32]]);
+  assert.deepEqual(app.invitations,[]);
+  app.setOverview(overview(7,{pendingContractorIds:[32],metrics:{total:0,active:0,pending:1,needed:null}}));
+  gate.resolve({status:'pending'});let tree=await app.render();
+  assert.equal(nodes(tree,'Directory')[0].props.renderInvite({id:32}).props.label,'Request Pending');
+  app.setOverview(overview(7,{team:[{...contractor(32),role:'contractor',status:'Assigned'}]}));
   await nodes(tree,'Pending')[0].props.onChanged();tree=await app.render();
-  assert.equal(nodes(tree,'Directory')[0].props.renderInvite({id:31},'worker').props.label,'On Project');
+  assert.equal(nodes(tree,'Directory')[0].props.renderInvite({id:32}).props.label,'On Project');
   assert.equal(nodes(tree,'Directory').length,1);
 });
 
@@ -271,6 +304,8 @@ test('light and dark dashboard surfaces follow theme tokens and worker profile d
     '@/hooks/useFocusedResource': { useFocusedResource: loader => { calls.push(loader); return { data: null, loading: true }; } },
     '@/services/api/workers': { fetchWorkerProfile: async id => { calls.push(id); return worker(id); } },
     '@/services/api/contractors': {}, '@/components/ProfilePhoto': { ProfileAvatar: 'Avatar' }, '@/utils/currency': {},
+    '@/components/ContractorTeamDetails': teamDetails,
+    '@/types/contractor': contractorTypes,
   }).default;
   await h.render(() => Details({ member: { id: 42, name: 'Recorded name', role: 'worker' }, onClose() {} }));
   await calls[0](); assert.equal(calls.at(-1), 42);

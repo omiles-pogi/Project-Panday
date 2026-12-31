@@ -20,7 +20,7 @@ const TAB_TITLE: Record<string, string> = {
   progress: "Progress",
   "project-chat": "AI Plan",
   "budget-monitor": "Budget",
-  marketplace: "Workers",
+  marketplace: "Team",
 };
 
 function tabIcon(name: string) {
@@ -82,7 +82,7 @@ export default function HomeownerTabsLayout() {
         name="marketplace"
         options={{
           title: TAB_TITLE.marketplace,
-          header: () => <HomeownerHeader title="Workers" subtitle="Manage your construction team" />,
+          header: () => <HomeownerHeader title="Project Team" subtitle="Find contractors and see your assigned team" />,
           tabBarIcon: tabIcon("marketplace"),
           tabBarLabel: TAB_TITLE.marketplace,
         }}

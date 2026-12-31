@@ -2,10 +2,11 @@ import { apiFetch } from "@/services/api/client";
 import type { ConstructionPlan } from "@/types/plan";
 import type { ProjectStatus } from "@/types/project";
 import type { TeamRecommendations } from "@/types/teamRecommendations";
+import type { ContractorTeamRole } from "@/types/contractor";
 
 export interface HomeownerTeamMember {
   id: number; name: string; role: "worker" | "contractor"; status: "Assigned";
-  trade?: string | null; specialization?: string | null; companyName?: string | null;
+  trade?: string | null; companyName?: string | null; teamRoles?: ContractorTeamRole[];
   skills: string[]; averageRating: number | null; ratingCount: number; minDailyWage?: number | null;
   /** Only use a supplied photo URL; never infer a private storage path. */
   photoUrl?: string | null;

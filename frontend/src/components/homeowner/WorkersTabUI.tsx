@@ -5,6 +5,7 @@ import { LinearGradient } from "expo-linear-gradient";
 import { useTheme } from "@/context/ThemeContext";
 import { ProfileAvatar } from "@/components/ProfilePhoto";
 import MessageButton from "@/components/MessageButton";
+import ContractorTeamDetails from "@/components/ContractorTeamDetails";
 import { teamActionStyles } from "@/components/teamActionStyles";
 import { peso } from "@/utils/currency";
 import type { HomeownerTeamMember, HomeownerTeamOverview } from "@/services/api/homeownerTeam";
@@ -38,13 +39,13 @@ export function Skills({ skills, compact = false }: { skills: string[]; compact?
   </View>;
 }
 
-export function Identity({ person, compact = false }: { person: {
-  name: string; trade?: string | null; specialization?: string | null; averageRating: number | null; ratingCount: number;
-}; compact?: boolean }) {
+export function Identity({ person, compact = false, showSpecialty = true }: { person: {
+  name: string; trade?: string | null; averageRating: number | null; ratingCount: number;
+}; compact?: boolean; showSpecialty?: boolean }) {
   const { chrome } = useTheme();
   return <View style={{ minWidth: 0, flex: 1, gap: 2 }}>
     <Text style={{ color: chrome.foreground, fontSize: compact ? 13 : 14, lineHeight: compact ? 17 : 18, fontWeight: "800" }}>{person.name}</Text>
-    <Text style={{ color: chrome.secondaryForeground, fontSize: compact ? 10.5 : 11.5 }}>{person.trade || person.specialization || "Specialization not provided"}</Text>
+    {showSpecialty && <Text style={{ color: chrome.secondaryForeground, fontSize: compact ? 10.5 : 11.5 }}>{person.trade || "Trade not provided"}</Text>}
     <View style={{ flexDirection: "row", alignItems: "center", flexWrap: "wrap", gap: 3 }}>
       {person.averageRating != null && <Ionicons name="star" size={12} color={ORANGE} />}
       <Text style={{ color: chrome.secondaryForeground, fontSize: compact ? 9 : 10 }}>
@@ -96,11 +97,11 @@ export function BuildTeamBanner({ canInvite, onBrowse }: { canInvite: boolean; o
     start={{ x: 0, y: 0 }} end={{ x: 1, y: 0.7 }} style={[styles.banner, { padding: 11, minHeight: 114, justifyContent: "center" }]}>
     <View style={{ width: "100%", minWidth: 0, gap: 5 }}>
       <Text style={{ color: chrome.foreground, fontSize: 17, lineHeight: 22, fontWeight: "800" }}>Build Your Team</Text>
-      <Text style={{ color: chrome.secondaryForeground, fontSize: 11.5, lineHeight: 16 }}>Find skilled construction workers for your project.</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={canInvite ? "Browse Skilled Workers" : "Continue planning with PandAI"} onPress={onBrowse}
+      <Text style={{ color: chrome.secondaryForeground, fontSize: 11.5, lineHeight: 16 }}>Find a contractor team for your project.</Text>
+      <Pressable accessibilityRole="button" accessibilityLabel={canInvite ? "Find Contractors" : "Continue planning with PandAI"} onPress={onBrowse}
         style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 3, marginTop: 3, minHeight: 34, paddingVertical: 6, paddingHorizontal: 9,
           borderWidth: 1.2, borderColor: "#f58b00", borderRadius: 22, backgroundColor: mode === "light" ? "#fff5d6" : "#30291b" }}>
-        <Text style={{ flexShrink: 1, fontSize: 10.5, lineHeight: 14, fontWeight: "800", color: mode === "light" ? "#bb5a00" : "#fbbf24" }}>{canInvite ? "Browse Skilled Workers" : "Continue planning with PandAI"}</Text>
+        <Text style={{ flexShrink: 1, fontSize: 10.5, lineHeight: 14, fontWeight: "800", color: mode === "light" ? "#bb5a00" : "#fbbf24" }}>{canInvite ? "Find Contractors" : "Continue planning with PandAI"}</Text>
         <Ionicons name="chevron-forward" size={16} color={mode === "light" ? "#d66a00" : "#fbbf24"} />
       </Pressable>
     </View>
@@ -124,8 +125,8 @@ export function CurrentTeamCard({ member, projectId, inline, onView, onAssignmen
   return <View style={[styles.card, { backgroundColor: chrome.card, borderColor: chrome.border, flexDirection: "row", gap: 9, padding: 11 }]}>
     <View style={{ paddingTop: 2 }}><ProfileAvatar name={member.name} url={member.photoUrl} size={46} /></View>
     <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
-      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}><Identity person={member} />{!inline && status}</View>
-      <Skills skills={member.skills} compact={inline} />
+      <View style={{ flexDirection: "row", alignItems: "flex-start", gap: 4 }}><Identity person={{ ...member, name: member.companyName || member.name }} showSpecialty={member.role === "worker"} />{!inline && status}</View>
+      {member.role === "worker" ? <Skills skills={member.skills} compact={inline} /> : <ContractorTeamDetails roles={member.teamRoles} />}
       {!inline && actions}
     </View>
     {inline && <View style={{ width: 140, flexShrink: 0, justifyContent: "center" }}>{status}{actions}</View>}
@@ -136,18 +137,27 @@ export function RecommendedWorkerCard({ worker, inviteLabel, disabled, onInvite,
   worker: (WorkerSearchResult | ContractorSearchResult) & Partial<RecommendationEvidence>; inviteLabel: string; disabled: boolean; onInvite: () => void; onView: () => void;
 }) {
   const { chrome, mode } = useTheme();
+  const contractor = "trade" in worker ? null : worker;
+  const name = contractor?.companyName || worker.name;
+  const identity = <>
+    <ProfileAvatar name={name} url={worker.photoUrl} size={36} />
+    <Identity person={{ ...worker, name }} compact showSpecialty={!contractor} />
+  </>;
   return <View style={[styles.card, { backgroundColor: chrome.card, borderColor: chrome.border, padding: 10, gap: 7, flex: 1 }]}>
     <View style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: 3, backgroundColor: mode === "light" ? "#f5eaff" : "#3e2557", borderRadius: 12, paddingHorizontal: 6, paddingVertical: 3 }}>
       <Ionicons name="sparkles" size={10} color={mode === "light" ? "#9333d2" : "#deb0ff"} />
-      <Text accessibilityLabel="Matched using skills from the approved AI plan" style={{ fontSize: 9, fontWeight: "600", color: mode === "light" ? "#7e22ce" : "#deb0ff" }}>AI Matched</Text>
+      <Text accessibilityLabel={contractor ? "Contractor team recommended for the approved project" : "Matched using skills from the approved AI plan"} style={{ fontSize: 9, fontWeight: "600", color: mode === "light" ? "#7e22ce" : "#deb0ff" }}>{contractor ? "Recommended Team" : "AI Matched"}</Text>
     </View>
-    <Pressable accessibilityRole="button" accessibilityLabel={`View ${worker.name}'s profile`} onPress={onView} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
-      <ProfileAvatar name={worker.name} url={worker.photoUrl} size={36} /><Identity person={worker} compact />
-    </Pressable>
-    <Text style={{ color: chrome.secondaryForeground, fontSize: 10, lineHeight: 14 }}>{worker.skills.slice(0, 3).join(" · ")}</Text>
-    {worker.reason && <Text style={{ color: chrome.secondaryForeground, fontSize: 10, lineHeight: 14 }}>{worker.reason}</Text>}
+    {contractor ? <View style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>{identity}</View> :
+      <Pressable accessibilityRole="button" accessibilityLabel={`View ${name}'s profile`} onPress={onView} style={{ flexDirection: "row", alignItems: "center", gap: 7 }}>
+        {identity}
+      </Pressable>}
+    {contractor ? <ContractorTeamDetails roles={contractor.teamRoles} /> :
+      <Text style={{ color: chrome.secondaryForeground, fontSize: 10, lineHeight: 14 }}>{worker.skills.slice(0, 3).join(" · ")}</Text>}
+    {!contractor && worker.reason && <Text style={{ color: chrome.secondaryForeground, fontSize: 10, lineHeight: 14 }}>{worker.reason}</Text>}
     <View style={{ marginTop: "auto", flexDirection: "row", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 5 }}>
       {"minDailyWage" in worker && worker.minDailyWage != null && <Text style={{ color: mode === "light" ? "#c45c00" : "#fbbf24", fontSize: 13, fontWeight: "800" }}>{peso(worker.minDailyWage)}<Text style={{ color: chrome.secondaryForeground, fontSize: 10, fontWeight: "400" }}> / day</Text></Text>}
+      {contractor && <Action label="View Profile" accessibilityLabel={`View ${name}'s profile`} onPress={onView} />}
       <Action label={inviteLabel} icon={inviteLabel === "Invite" ? "chevron-forward" : undefined} disabled={disabled} onPress={onInvite} />
     </View>
   </View>;

@@ -230,7 +230,7 @@ test('every role tab inherits the shared header without changing its routes or b
   assert.equal(tabs.props.detachInactiveScreens, false);
   assert.equal(tabs.props.tabBar({}).type, 'FloatingBar');
   const workersHeader = screens.find(screen => screen.props.name === 'marketplace').props.options.header();
-  assert.equal(workersHeader.props.title, 'Workers'); assert.equal(workersHeader.props.subtitle, 'Manage your construction team');
+  assert.equal(workersHeader.props.title, 'Project Team'); assert.equal(workersHeader.props.subtitle, 'Find contractors and see your assigned team');
   for (const screen of screens) {
     const options = { ...tabs.props.screenOptions, ...screen.props.options };
     assert.notEqual(options.headerShown, false);

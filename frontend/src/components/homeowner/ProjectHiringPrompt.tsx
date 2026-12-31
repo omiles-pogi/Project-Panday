@@ -6,7 +6,7 @@ import { useTheme } from "@/context/ThemeContext";
 import { useNewProjectFlow } from "@/hooks/useNewProjectFlow";
 import { Action, WorkersSectionTitle } from "./WorkersTabUI";
 
-export const PROJECT_REQUIRED = "Create or continue a project with PandAI before inviting workers.";
+export const PROJECT_REQUIRED = "Create or continue a project with PandAI before inviting contractors.";
 
 /** Browsing never creates a project. Only this deliberate action enters the existing
  * draft flow, which resumes saved conversations and reuses server placeholders. */
@@ -40,7 +40,7 @@ export default function ProjectHiringPrompt({ flow }: { flow: ReturnType<typeof 
   const { chrome } = useTheme();
   return <View style={{ backgroundColor: chrome.card, borderColor: chrome.border, borderWidth: 1, borderRadius: 18, padding: 14, gap: 10 }}>
     <WorkersSectionTitle>Start Your Project</WorkersSectionTitle>
-    <Text style={{ color: chrome.secondaryForeground, fontSize: 12, lineHeight: 18 }}>Ready to build your team? Create a construction project with PandAI to invite and hire workers.</Text>
+    <Text style={{ color: chrome.secondaryForeground, fontSize: 12, lineHeight: 18 }}>Ready to build your team? Create a construction project with PandAI to invite a contractor team.</Text>
     {flow.notice && <Text accessibilityRole="alert" style={{ color: chrome.foreground, fontSize: 12, lineHeight: 18 }}>{PROJECT_REQUIRED}</Text>}
     <Action label={flow.label} filled disabled={flow.disabled} onPress={flow.start} />
     {flow.error && <><Text accessibilityRole="alert" style={{ color: "#ef4444", fontSize: 12 }}>{flow.error}</Text><Action label="Retry project selection" onPress={() => void flow.refreshProjectSelection()} /></>}

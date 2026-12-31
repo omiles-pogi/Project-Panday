@@ -368,6 +368,8 @@ class ProjectTest extends TestCase
         $response = $this->postJson("/api/projects/{$project->id}/workers", ['worker_id' => $worker->id]);
         $response->assertStatus(201)->assertJsonPath('status', 'pending');
 
+        $this->getJson('/api/my-projects')->assertOk()->assertJsonPath('0.pendingWorkerIds', [$worker->id]);
+
         $this->assertDatabaseHas('project_worker_requests', [
             'project_id' => $project->id,
             'worker_id' => $worker->id,
@@ -378,6 +380,9 @@ class ProjectTest extends TestCase
 
         Sanctum::actingAs($worker);
         $this->patchJson("/api/worker-requests/{$requestId}/respond", ['decision' => 'accept'])->assertStatus(200);
+
+        Sanctum::actingAs($contractor);
+        $this->getJson('/api/my-projects')->assertOk()->assertJsonPath('0.pendingWorkerIds', [])->assertJsonPath('0.workers.0.id', $worker->id);
 
         // The contractor who actually sent the invite is notified of the response, not
         // necessarily the homeowner.
